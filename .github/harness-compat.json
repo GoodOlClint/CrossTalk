@@ -1,5 +1,5 @@
 {
   "codex": {"tested": "0.174.0", "checked": "2026-12-04"},
-  "claude-code": {"tested": "2.1.336", "checked": "2026-12-04"},
+  "claude-code": {"tested": "2.1.337", "checked": "2026-12-05"},
   "opencode": {"tested": "2.4.4", "checked": "2026-12-03"}
 }
