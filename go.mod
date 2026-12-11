@@ -4,11 +4,11 @@ go 1.27.4
 
 require (
 	github.com/a2aproject/a2a-go/v2 v2.9.0
-	github.com/google/jsonschema-go v0.4.3
+	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
-	github.com/modelcontextprotocol/go-sdk v1.8.0
-	golang.org/x/sys v0.50.0
-	modernc.org/sqlite v1.62.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
+	golang.org/x/sys v0.51.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
