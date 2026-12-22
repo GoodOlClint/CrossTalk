@@ -13,6 +13,8 @@ Inbound delivery already needs nothing installed on the receiver: Claude's per-s
 
 ## Decision
 
+**[Antigravity CLI, decision 0012](0012-antigravity-harness-via-hook-mailbox.md).** The Antigravity adapter requires a directly parenting standalone macOS CLI process with the first option `--no-server`. Its one-time version probe runs the verified host executable with `--version`. A live sibling hook may register a top-level conversation on its first prompt. Each request supplies both conversation identifiers and the current artifact path. CrossTalk never starts or drives a conversation.
+
 At runtime CrossTalk spawns nothing and wraps nothing (`crosstalk install` runs the harness CLIs to register the server, ADR 0016; that is setup, not messaging; the first shim on a new version may run the harness plugin commands and the login-unit command for the upgrade follow-up, ADR 0031; a refresh runs `version --json` of the replaced binary as a compatibility probe and then re-execs in place, ADR 0030). `crosstalk mcp` is the shim, installed once per harness as an ordinary MCP server entry. It serves whatever sessions the harness connects to it and binds identity per request: Claude from the parent pid; Codex from `_meta.threadId` on each `tools/call`. A request with neither is `unbound` and is served `list_agents` only. One process may hold several agent records (Codex pooling); nothing is bound permanently to the first caller.
 
 Every running session is listed by `list_agents` whether or not it has CrossTalk loaded, from `~/.claude/sessions` and `thread/loaded/list` on known app-servers, with `reachable` and `crosstalk` flags. A session without CrossTalk can receive but cannot send, has no stable name beyond its harness name, and has no A2A card.

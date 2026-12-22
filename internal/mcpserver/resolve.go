@@ -11,6 +11,7 @@ import (
 
 // caller is the session a single tools/call came from (§3).
 type caller struct {
+	nested     bool
 	harness    adapter.Harness
 	sessionRef string
 	name       string
@@ -45,5 +46,5 @@ func resolveCaller(ctx context.Context, hs []harness.Harness, rc harness.Request
 	if err != nil || !ok {
 		return caller{}, err
 	}
-	return caller{harness: s.Harness, sessionRef: s.SessionRef, name: s.Name, cwd: s.Cwd, harnessPID: s.HarnessPID, req: rc}, nil
+	return caller{nested: s.Nested, harness: s.Harness, sessionRef: s.SessionRef, name: s.Name, cwd: s.Cwd, harnessPID: s.HarnessPID, req: rc}, nil
 }

@@ -80,7 +80,7 @@ func (s *Server) listAgentsTool(ctx context.Context, req *mcp.CallToolRequest, _
 	var notice, self string
 	if c, err := s.resolve(ctx, req); err != nil {
 		notice = "not registered: " + describe(err)
-	} else if c.bound() {
+	} else if c.bound() && !c.nested {
 		if a, e := s.agent(ctx, c, true); e != nil {
 			notice = "not registered: " + describe(e)
 		} else {

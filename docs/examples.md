@@ -6,6 +6,8 @@ A few terms first. A *tool* is an action the agent can take, like reading a file
 
 ## See who is there
 
+In the experimental [Antigravity CLI setup](setup.md#antigravity-cli), send an ordinary first prompt. Ask a peer to check `list_agents` for your project name and `delivery_mode: mailbox`. If missing, ask Antigravity to call `list_agents` on the next prompt.
+
 You say to your Claude session: "Who else is running?"
 
 The agent calls `list_agents`. The result:

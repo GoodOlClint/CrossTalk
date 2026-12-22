@@ -172,13 +172,23 @@ func (s *Shim) Bind(ctx context.Context, a *mcpserver.Agent) (mcpserver.BindInfo
 		return mcpserver.BindInfo{}, errors.New("shim: Bind before BindHarness")
 	}
 	st.rcv = receiver.New(receiver.Config{
-		Journal: a.Journal(),
-		Adapter: st.injector(st.harness),
-		Self:    st.self,
-		Now:     s.opt.Now,
+		Journal:     a.Journal(),
+		Adapter:     st.injector(st.harness),
+		MailboxFits: st.mailboxFit(),
+		Self:        st.self,
+		Now:         s.opt.Now,
 	})
 	if err := st.rcv.Recover(a.Replay()); err != nil {
 		return mcpserver.BindInfo{}, err
+	}
+	if lifecycle, ok := st.harness.(harness.MailboxLifecycle); ok {
+		pending, err := st.rcv.HasMail()
+		if err != nil {
+			return mcpserver.BindInfo{}, err
+		}
+		if err := lifecycle.OpenMailbox(st.binding, pending); err != nil {
+			return mcpserver.BindInfo{}, err
+		}
 	}
 	st.drainPreBind()
 	st.ctx, st.cancel = context.WithCancel(s.ctx)
@@ -342,6 +352,9 @@ func (s *Shim) closeState(st *AgentState) error {
 		s.log.Warn("shim: handlers did not stop; keeping agent ownership", "uds", st.udsPath, "wait", HandlerCloseWait)
 		st.closeErr = errors.Join(append(errs, fmt.Errorf("%w after %v", mcpserver.ErrCloseTimeout, HandlerCloseWait))...)
 		return st.closeErr
+	}
+	if lifecycle, ok := st.harness.(harness.MailboxLifecycle); ok {
+		lifecycle.CloseMailbox(st.binding)
 	}
 	if st.uds != nil {
 		for _, p := range st.uds.Files() {

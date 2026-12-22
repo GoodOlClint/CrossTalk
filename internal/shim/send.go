@@ -955,6 +955,21 @@ func (s *Shim) Mailbox(ctx context.Context, of *mcpserver.Agent, after string, l
 	if err != nil {
 		return nil, false, err
 	}
+	return st.mailboxEntries(es), more, nil
+}
+
+func (st *AgentState) mailboxFit() func([]receiver.Entry) bool {
+	limit, ok := st.harness.(harness.MailboxLimiter)
+	if !ok {
+		return nil
+	}
+	return func(es []receiver.Entry) bool {
+		body, err := json.Marshal(mcpserver.MailboxResult(st.mailboxEntries(es), true))
+		return err == nil && len(body) <= limit.MailboxBytes()
+	}
+}
+
+func (st *AgentState) mailboxEntries(es []receiver.Entry) []mcpserver.MailboxEntry {
 	out := make([]mcpserver.MailboxEntry, 0, len(es))
 	for _, e := range es {
 		me := mcpserver.MailboxEntry{Direction: e.Direction, MessageID: e.MessageID, TaskID: e.TaskID, InReplyTo: e.InReplyTo, From: e.From, To: e.To, Reason: e.Reason, State: adapter.State(e.State), InstanceID: e.InstanceID, SessionRef: e.SessionRef, PossiblySeen: e.PossiblySeen, Inbox: e.Inbox, InboxCopy: e.InboxCopy}
@@ -966,5 +981,5 @@ func (s *Shim) Mailbox(ctx context.Context, of *mcpserver.Agent, after string, l
 		}
 		out = append(out, me)
 	}
-	return out, more, nil
+	return out
 }

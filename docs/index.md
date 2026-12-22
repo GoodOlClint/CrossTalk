@@ -1,5 +1,7 @@
 # CrossTalk
 
+Testing the source build on macOS? [Antigravity CLI setup](setup.md#antigravity-cli) covers the experimental mailbox adapter.
+
 CrossTalk lets the coding agents on your Mac or Linux machine message each other by name. An agent here means a session of a harness: a harness is the agent program you run, such as Claude Code, Codex, OpenCode or Pi, and a session is one running conversation in it.
 
 You probably run more than one agent. One Claude Code session reviews a pull request while a Codex session writes the fix. Each harness can already message its own kind: Claude Code sessions message other Claude Code sessions, and Codex sessions message other Codex sessions. Neither can reach the other. So when Claude and Codex need to share state, you are the messenger: you copy the output of one, paste it into the other, and carry the answer back. Or the agents leave files for each other and hope the other one looks.

@@ -912,6 +912,9 @@ func boundTool[In any](s *Server, t *mcp.Tool, h func(context.Context, *Agent, I
 		if !c.bound() {
 			return errResult(&Error{Code: CodeUnbound, Reason: "no harness claims this call"})
 		}
+		if c.nested {
+			return errResult(&Error{Code: CodeRejected, Reason: "nested"})
+		}
 		a, e := s.agent(ctx, c, true)
 		if e != nil {
 			return errResult(e)
@@ -920,6 +923,12 @@ func boundTool[In any](s *Server, t *mcp.Tool, h func(context.Context, *Agent, I
 		out, err := h(ctx, a, in)
 		if err != nil {
 			return errResult(toolError(err))
+		}
+		if t.Name == "receive_message" {
+			if _, limited := harness.Lookup(s.harnesses, c.harness).(harness.MailboxLimiter); limited {
+				// The receiver sized this page before committing its delivery states.
+				return nil, out, nil
+			}
 		}
 		return nil, withNotice(withHint(out), a.takeNotice("")), nil
 	})
@@ -1038,14 +1047,7 @@ func (s *Server) addTools() {
 		if err != nil {
 			return nil, err
 		}
-		if es == nil {
-			es = []MailboxEntry{}
-		}
-		out := map[string]any{"messages": es}
-		if more {
-			out["more"] = true
-		}
-		return out, nil
+		return MailboxResult(es, more), nil
 	})
 
 	s.addClaimTools()

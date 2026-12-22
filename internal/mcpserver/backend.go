@@ -45,6 +45,17 @@ type CopyResult struct {
 	Reason  string        `json:"reason,omitempty"`
 }
 
+func MailboxResult(es []MailboxEntry, more bool) map[string]any {
+	if es == nil {
+		es = []MailboxEntry{}
+	}
+	out := map[string]any{"messages": es}
+	if more {
+		out["more"] = true
+	}
+	return out
+}
+
 type MailboxEntry struct {
 	Direction string        `json:"direction"`
 	MessageID string        `json:"message_id"`

@@ -555,6 +555,8 @@ func (j *Journal) regressed(r Record) (Record, bool) {
 	return Record{}, false
 }
 
+func (j *Journal) Binding() Binding { return j.binding }
+
 // Append durably records r. At and Binding default to now and the journal's binding.
 func (j *Journal) Append(r Record) error {
 	j.mu.Lock()
