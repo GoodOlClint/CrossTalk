@@ -12,7 +12,7 @@ The [Linux x86-64](https://github.com/GoodOlClint/CrossTalk/actions/runs/5099036
 
 A separate local upgrade trial used Pi 1.10.0 alone in an empty home. Replacing the binary at the installed path kept the same Pi session and shim process, created a fresh registration and accepted a script message into the mailbox. The original trial also had other harness registrations that could arm refresh.
 
-Recording the version is separate from testing it. The workflow processes passing versions in sequence. The earlier [version update for Claude Code](https://github.com/GoodOlClint/CrossTalk/pull/381) stalled on its [Go check](https://github.com/GoodOlClint/CrossTalk/actions/runs/50991477797) before the job could record Pi. The report below describes the original November trial.
+Recording the version is separate from testing it. At the time of this trial, the workflow processed passing versions in sequence. The earlier [version update for Claude Code](https://github.com/GoodOlClint/CrossTalk/pull/381) stalled on its [Go check](https://github.com/GoodOlClint/CrossTalk/actions/runs/50991477797) before the job could record Pi. After the Go update, [both Pi jobs passed again](https://github.com/GoodOlClint/CrossTalk/actions/runs/51180029713) and [pull request #390](https://github.com/GoodOlClint/CrossTalk/pull/390) recorded 1.11.0, completing L13. The report below describes the original November trial.
 
 ## Setup
 

@@ -6,7 +6,7 @@ This is the plain-English version of the [design](design.md), which is the speci
 
 The experimental [Antigravity CLI adapter](setup.md#antigravity-cli) keeps incoming messages in the journal. A hook can register the parent conversation on its first prompt. Waiting mail triggers a fixed reminder during a later model call. Only a tool result contains peer text.
 
-- A *harness* is the agent program: Claude Code, Codex, OpenCode (since v0.3.0) or Pi (1.x, 1.6.0 tested; `crosstalk install pi`; built, not yet in a release; run live once with named gaps, compatibility check pending). A *session* is one running conversation in a harness.
+- A *harness* is the agent program. CrossTalk supports Claude Code, Codex, OpenCode v2 (since v0.3.0) and Pi 1.x (since v0.4.0). We tested Pi 1.6.0 and 1.11.0. Run `crosstalk install pi` for Pi. The [Antigravity CLI integration](setup.md#antigravity-cli) is experimental on macOS. A *session* is one running conversation in a harness.
 - *MCP* (Model Context Protocol) is the standard a harness uses to load extra tools from a helper program. The helper talks to the harness over standard input and output.
 - *A2A* (Agent-to-Agent) is a standard way for agent programs to message each other over HTTP.
 - The *shim* is `crosstalk mcp`, the helper program a harness starts. One shim serves each harness connection, and it ends when the harness closes it.
