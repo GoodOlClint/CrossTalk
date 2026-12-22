@@ -38,25 +38,26 @@ jobs:
           echo "scope=$scope" >> "$GITHUB_OUTPUT"
           echo "change scope: $scope"
       - uses: actions/setup-go@v7
+        if: steps.scope.outputs.scope != 'record'
         with:
           go-version-file: go.mod
       # The Pi extension test needs Node's TypeScript type stripping.
       - uses: actions/setup-node@v7
-        if: steps.scope.outputs.scope != 'docs'
+        if: steps.scope.outputs.scope == 'code'
         with:
           node-version: 24
           package-manager-cache: false
       - name: Fast tests (docs and marketplace changes only)
         if: steps.scope.outputs.scope == 'docs'
         run: go test ./cmd/crosstalk -run 'TestSetupDocCoversGaps|TestUpgradeFromBundledServerDocumented|TestManifestsMatchBinary|TestMarketplacesPinToReleaseTag|TestVersionIs015AndManifestsMatch|TestSiteConfig|TestSiteLinks|TestSiteNamesEveryTool|TestSkillCoversStatesAndCodes|TestEvalFixtureNoticesMatchConst|TestPluginShipsNoServer'
-      - if: steps.scope.outputs.scope != 'docs'
+      - if: steps.scope.outputs.scope == 'code'
         run: go build ./...
-      - if: steps.scope.outputs.scope != 'docs'
+      - if: steps.scope.outputs.scope == 'code'
         run: go test -race -timeout 10m ./...
-      - if: steps.scope.outputs.scope != 'docs'
+      - if: steps.scope.outputs.scope == 'code'
         run: go vet ./...
       - name: gofmt
-        if: steps.scope.outputs.scope != 'docs'
+        if: steps.scope.outputs.scope == 'code'
         run: test -z "$(gofmt -l .)"
 
   remote-e2e:
@@ -79,18 +80,18 @@ jobs:
           echo "scope=$scope" >> "$GITHUB_OUTPUT"
           echo "change scope: $scope"
       - uses: actions/setup-go@v7
-        if: steps.scope.outputs.scope != 'docs'
+        if: steps.scope.outputs.scope == 'code'
         with:
           go-version-file: go.mod
       - name: Build linux binaries
-        if: steps.scope.outputs.scope != 'docs'
+        if: steps.scope.outputs.scope == 'code'
         run: |
           set -eu
           mkdir -p bin
           CGO_ENABLED=0 go build -trimpath -o bin/crosstalk ./cmd/crosstalk
           CGO_ENABLED=0 go build -trimpath -o bin/remotee2e ./internal/remotee2e
       - name: Two-container scenario
-        if: steps.scope.outputs.scope != 'docs'
+        if: steps.scope.outputs.scope == 'code'
         env:
           LOGS: ${{ github.workspace }}/e2e-logs
         run: |
@@ -98,7 +99,7 @@ jobs:
           bash scripts/remote-e2e/run.sh bin 2>&1 | tee e2e-run.log
           grep '^REMOTE_E2E ' e2e-run.log
       - name: Scenario fails when pairing is broken
-        if: steps.scope.outputs.scope != 'docs'
+        if: steps.scope.outputs.scope == 'code'
         env:
           FAIL_PAIRING: "1"
           LOGS: ${{ github.workspace }}/e2e-logs-broken
@@ -110,7 +111,7 @@ jobs:
           grep -q 'remote join failed' e2e-broken.log
           grep -q 'refused the pairing (403): bad pairing proof' e2e-broken.log
       - uses: actions/upload-artifact@v7
-        if: always() && steps.scope.outputs.scope != 'docs'
+        if: always() && steps.scope.outputs.scope == 'code'
         with:
           name: remote-e2e-logs
           path: |

@@ -386,6 +386,27 @@ passing | failing)
 	[ "$1" = failing ] && want=false
 	printf '%s' "${2:?$usage}" | jq -r --argjson want "$want" 'to_entries[] | select((.value.pass == true) == $want) | .key + " " + .value.version'
 	;;
+batch-record)
+	results="${2:?missing report}"
+	day="${3:?missing date}"
+	record="$(mktemp)"
+	trap 'rm -f "$record"' EXIT
+	cat >"$record"
+	changes="$(jq -er --argjson results "$results" '
+		. as $base | $results | to_entries
+		| map(select(.value.pass == true and .value.version != $base[.key].tested)
+			| if (.key | test("^[a-z-]+$")) and (.value.version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))
+			  then [.key, .value.version] | @tsv else error("invalid passing version") end)
+		| join("\n")' "$record")"
+	if [ -n "$changes" ]; then
+		while read -r h v; do
+			"$0" bump-record "$record" "$h" "$v" "$day"
+		done <<EOT
+$changes
+EOT
+	fi
+	cat "$record"
+	;;
 bump-record)
 	usage="usage: harness-compat.sh bump-record RECORD HARNESS VERSION DATE"
 	record="${2:?$usage}"
@@ -486,7 +507,7 @@ file-issue)
 		}
 	;;
 *)
-	echo "usage: harness-compat.sh check-updates|legs|step-status|report|compare-claude|compare-codex|compare-opencode|compare-pi|pi-wake|passing|failing|bump-record|tested-code|failed-steps|issue-title|issue-body|file-issue ..." >&2
+	echo "usage: harness-compat.sh check-updates|legs|step-status|report|compare-claude|compare-codex|compare-opencode|compare-pi|pi-wake|passing|failing|batch-record|bump-record|tested-code|failed-steps|issue-title|issue-body|file-issue ..." >&2
 	exit 2
 	;;
 esac
