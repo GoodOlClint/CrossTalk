@@ -71,6 +71,45 @@ func TestOnlyAskedPeerInAskContextSuppressesDeadline(t *testing.T) {
 	}
 }
 
+func TestMailboxedAskSurvivesRetentionAndAcceptsReply(t *testing.T) {
+	w := newWorld(t)
+	alice := w.claude(4001, "sess-alice", "alice")
+	bob := receiver.Sender{Verified: true, AgentID: identity.AgentID("codex", "T-bob"), Name: "bob"}
+	n := w.node(alice.pid, nil, nil)
+	n.ok(nil, "receive_message", map[string]any{})
+	st := n.sh.Agent(alice.agentID())
+	ask := st.newMessage(bob.Name, msg.Ask, msg.Immediate, "question?")
+	ask.SentAt = time.Now().Add(-25 * time.Hour)
+	ask.DeadlineSeconds = 48 * 3600
+	body, err := json.Marshal(ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := journal.Record{At: ask.SentAt, Type: journal.TypeOutbound, MessageID: ask.MessageID, ContextID: ask.ContextID, To: bob.AgentID, Kind: string(ask.Kind), State: journal.StateSubmitted, Message: body}
+	if err := st.agent.Journal().Append(r); err != nil {
+		t.Fatal(err)
+	}
+	r.State, r.Message = journal.StateMailboxed, nil
+	if err := st.agent.Journal().Append(r); err != nil {
+		t.Fatal(err)
+	}
+	n.stop()
+
+	n = w.node(alice.pid, nil, nil)
+	n.ok(nil, "receive_message", map[string]any{})
+	st = n.sh.Agent(alice.agentID())
+	st.mu.Lock()
+	armed := st.deadline[ask.MessageID] != nil
+	st.mu.Unlock()
+	if !armed {
+		t.Fatal("missing deadline after restart")
+	}
+	st.Receive(t.Context(), receiver.Inbound{Ingress: receiver.A2A, Sender: bob, Message: answer(ask.MessageID, ask.ContextID, "yes")})
+	if !st.replied(ask.MessageID) {
+		t.Fatal("missing receipt for the asked peer's reply")
+	}
+}
+
 func TestLegacyReplyBodyBecomesReceiptOnReplay(t *testing.T) {
 	run := func(t *testing.T, peer string) (*fakeClaude, []journal.Record) {
 		w := newWorld(t)

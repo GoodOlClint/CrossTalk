@@ -235,7 +235,7 @@ type dependencies struct {
 // its own session, among them an ask's deadline expiry.
 const PrincipalCrossTalk = "crosstalk"
 
-// liveSet also keeps an accepted outbound ask until a receipt record from its
+// liveSet also keeps a handed-off outbound ask until a receipt record from its
 // peer names it or an admitted expiry notice answers it: the asker has no
 // local task record for it, and its deadline re-arm and receipt validation
 // read this record. Reply bodies alone never settle it.
@@ -249,7 +249,7 @@ func liveSet(records []Record, latest map[string]Record, now time.Time) dependen
 				answered[r.InReplyTo] = true
 			}
 		case r.Type == TypeDedupe && r.Sender == PrincipalCrossTalk && len(r.Message) > 0:
-			if s := latest[r.key()].State; s != "accepted" && s != "queued" {
+			if s := latest[r.key()].State; s != "accepted" && s != "queued" && mailRank(s) == 0 {
 				continue
 			}
 			var m struct {
@@ -261,7 +261,7 @@ func liveSet(records []Record, latest map[string]Record, now time.Time) dependen
 		}
 	}
 	for _, l := range latest {
-		if l.Type == TypeOutbound && l.Kind == "ask" && (l.State == "accepted" || l.State == "queued") && !answered[l.MessageID] {
+		if l.Type == TypeOutbound && l.Kind == "ask" && (l.State == "accepted" || l.State == "queued" || l.State == StateMailboxed) && !answered[l.MessageID] {
 			d.messages[l.MessageID] = true
 			continue
 		}
