@@ -4,6 +4,8 @@ CrossTalk is a Go program in one repository: https://github.com/GoodOlClint/Cros
 
 ## Get going
 
+For the experimental adapter under `internal/harness/antigravity`, see [spike 26](https://github.com/GoodOlClint/CrossTalk/blob/main/docs/spikes/26-antigravity-1.6.md). The macOS test `TestAntigravityStandalone` runs a local test host and the real shim without an account.
+
 You need Go (the version in `go.mod`).
 
 ```sh

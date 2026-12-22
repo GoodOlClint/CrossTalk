@@ -181,11 +181,12 @@ const (
 )
 
 type Config struct {
-	Journal *journal.Journal
-	Adapter adapter.Adapter
-	Self    func() Recipient
-	Limits  Limits
-	Now     func() time.Time
+	MailboxFits func([]Entry) bool
+	Journal     *journal.Journal
+	Adapter     adapter.Adapter
+	Self        func() Recipient
+	Limits      Limits
+	Now         func() time.Time
 }
 
 type route struct {
@@ -206,6 +207,7 @@ func (rt route) record(state string) journal.Record {
 }
 
 type Receiver struct {
+	fits   func([]Entry) bool
 	j      *journal.Journal
 	ad     adapter.Adapter
 	self   func() Recipient
@@ -236,7 +238,7 @@ func New(c Config) *Receiver {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &Receiver{j: c.Journal, ad: c.Adapter, self: c.Self, limits: c.Limits, now: c.Now}
+	return &Receiver{j: c.Journal, ad: c.Adapter, self: c.Self, limits: c.Limits, now: c.Now, fits: c.MailboxFits}
 }
 
 func rejected(id, reason string) Result {
@@ -325,6 +327,13 @@ func (r *Receiver) receive(ctx context.Context, in Inbound, resume bool) Result 
 
 	if reason := r.admission(in.Ingress, m, in.Sender, self); reason != "" {
 		return reject(reason)
+	}
+	if r.fits != nil {
+		// Admission must leave room for the second delivery and its longer notice.
+		en := Entry{Direction: DirectionInbound, MessageID: m.MessageID, TaskID: m.TaskID, InReplyTo: m.InReplyTo, From: m.From, Sender: key, Inbox: in.Inbox, InboxCopy: in.InboxCopy, Message: &m, State: journal.StateDelivered, PossiblySeen: true, SessionRef: self.Binding.SessionRef, InstanceID: r.j.Binding().InstanceID}
+		if !r.fits([]Entry{en}) {
+			return reject(ReasonTooLarge)
+		}
 	}
 	if !r.reserve() {
 		return reject(ReasonTooManyPending)

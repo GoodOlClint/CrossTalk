@@ -14,6 +14,8 @@ With CrossTalk, Claude asks Codex directly. The question lands in the Codex sess
 
 ## What it changes
 
+In the [experimental Antigravity CLI setup](setup.md#antigravity-cli), your first ordinary prompt can make the session visible to peers. You can leave it a message without waking it. It checks the mailbox on a later turn.
+
 - Sessions can reach each other by name. `list_agents` shows the running sessions on the machine (a Pi session only when it has CrossTalk), its name, which harness it runs (a harness is the agent program, such as Claude Code, Codex, OpenCode or Pi) and its working directory. A message goes to a name.
 - Claude Code and Codex message each other natively. Each already messages its own kind, but the two programs have no common messaging system. CrossTalk adds the path across, so state moves as messages instead of hand-off files.
 - Messages arrive inside the running session, through that harness's own inbound path: the same way a message from its own kind arrives. The receiving agent sees them in its context between its own steps. Nothing types into the terminal and nothing starts a fresh `claude -p` or `codex exec` process per message.

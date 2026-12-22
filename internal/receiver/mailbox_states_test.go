@@ -64,6 +64,32 @@ func (s *signalAdapter) got() []string {
 	return append([]string(nil), s.signals...)
 }
 
+func TestFitBeforeMark(t *testing.T) {
+	e := newMailboxEnv(t)
+	old := e.mailboxed("too big")
+	one := e.mailboxed("one")
+	two := e.mailboxed("two")
+	e.r.fits = func(entries []Entry) bool {
+		for _, en := range entries {
+			if en.Message != nil && en.Message.Text() == "too big" {
+				return false
+			}
+		}
+		return len(entries) <= 2
+	}
+	if res := e.recv(A2A, alice, newMsg(msg.Ask, "too big")); res.State != adapter.Rejected || res.Reason != ReasonTooLarge {
+		t.Fatalf("oversize ask %+v", res)
+	}
+	es, more := e.pull("", 0)
+	if len(es) != 2 || !more || es[0].Message != nil || es[0].Reason != ReasonTooLarge || es[1].MessageID != one.MessageID || e.dedupe(old) != "mailboxed" || e.dedupe(two) != "mailboxed" || e.dedupe(one) != "delivered" {
+		t.Fatalf("page %+v, more %v", es, more)
+	}
+	es, more = e.pull(one.MessageID, 0)
+	if len(es) != 1 || more || es[0].MessageID != two.MessageID || e.dedupe(old) != "mailboxed" {
+		t.Fatalf("cursor %+v, more %v", es, more)
+	}
+}
+
 func TestPull_MailboxedEntry_ExpectDeliveredAfterPull(t *testing.T) {
 	e := newMailboxEnv(t)
 	m := e.mailboxed("hi")

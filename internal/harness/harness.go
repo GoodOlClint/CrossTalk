@@ -34,8 +34,9 @@ type ClientInfo struct {
 	Version string
 }
 
-// RequestContext is what the MCP server knows about one tools/call.
+// RequestContext identifies one tool call or a live harness claim.
 type RequestContext struct {
+	ClaimCwd     string `json:",omitempty"` // From a proven local claim, never tool metadata.
 	ParentPID    int
 	Meta         map[string]any
 	Client       ClientInfo
@@ -44,6 +45,8 @@ type RequestContext struct {
 
 // Session is one discovered harness session, with or without CrossTalk.
 type Session struct {
+	// Nested applies only to the current call, never to the registered agent.
+	Nested     bool
 	Harness    adapter.Harness
 	SessionRef string
 	Name       string
@@ -119,6 +122,15 @@ type Harness interface {
 // receive_message carry the same text; fromHarness is "" when unknown.
 type Noticer interface {
 	Notice(c msg.NoticeClass, fromHarness string) string
+}
+
+type MailboxLimiter interface {
+	MailboxBytes() int
+}
+
+type MailboxLifecycle interface {
+	OpenMailbox(adapter.Binding, bool) error
+	CloseMailbox(adapter.Binding)
 }
 
 // IngressConfig is what the shim gives a native ingress for one agent.
@@ -238,6 +250,11 @@ type Installer interface {
 	// server entry naming any command, or the CrossTalk plugin installed.
 	// An error means it cannot tell, and callers treat that as set up.
 	SetUp(env InstallEnv) (bool, error)
+}
+
+// ExplicitInstaller requires a named install and displays its warning before any changes.
+type ExplicitInstaller interface {
+	InstallWarning() string
 }
 
 // PluginUpdater is implemented by an Installer whose plugin step and K1 can

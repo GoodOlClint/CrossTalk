@@ -1,0 +1,106 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestAntigravityStandalone(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	home, err := os.MkdirTemp("/tmp", "agytest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(home)
+	bin := installBuild(t, ".")
+	host := filepath.Join(home, "antigravity")
+	if out, err := exec.Command("go", "build", "-o", host, "./testdata/fakeagy").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	for _, mode := range []string{"--server", "--no-server"} {
+		cmd := exec.Command(host, mode, bin)
+		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "CROSSTALK_NO_AUTO_REFRESH=1"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", mode, err, out)
+		}
+	}
+}
+
+func TestAntigravityUnownedPluginDoesNotBlockUninstall(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	home := installSandbox(t, "codex", "agy")
+	_, config, _ := installUserFiles(t, home)
+	original := installRead(t, config)
+	bin := filepath.Join(home, "bin")
+	if code, out := installRunCmd(t, "install", "codex", "--yes", "--bin-dir", bin); code != 0 {
+		t.Fatal(out)
+	}
+	file := filepath.Join(home, ".gemini", "config", "plugins", "crosstalk", "plugin.json")
+	installWrite(t, file, "foreign")
+	if code, out := installRunCmd(t, "uninstall", "--yes", "--bin-dir", bin); code != 0 || !strings.Contains(out, "antigravity: skipped") {
+		t.Fatal(out)
+	}
+	if installRead(t, config) != original || installRead(t, file) != "foreign" {
+		t.Fatal("uninstall left Codex registered or touched the foreign plugin")
+	}
+}
+
+func TestAntigravityExplicitInstall(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	home := installSandbox(t)
+	bin := filepath.Join(home, "bin")
+	config := filepath.Join(home, ".gemini", "config")
+	plugin := filepath.Join(config, "plugins", "crosstalk")
+	settings := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const original = `{"permissions":{"allow":["mcp(unrelated/read)"]}}`
+	if err := os.WriteFile(settings, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "agy"), []byte("#!/bin/sh\necho 1.6.2\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(mode string, args ...string) string {
+		t.Helper()
+		code, out := installRunCmd(t, mode, append(args, "--bin-dir", bin)...)
+		if code != 0 {
+			t.Fatalf("%s %v: %s", mode, args, out)
+		}
+		if got, err := os.ReadFile(settings); err != nil || string(got) != original {
+			t.Fatal("permissions changed", err)
+		}
+		return out
+	}
+	installRunCmd(t, "install", "--yes", "--bin-dir", bin)
+	if _, err := os.Stat(plugin); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	out := run("install", "antigravity", "--yes", "--no-auto-refresh")
+	if !strings.Contains(out, "quota") {
+		t.Fatal(out)
+	}
+	run("reinstall", "antigravity", "--yes", "--no-auto-refresh")
+	out = run("install", "--check")
+	if !strings.Contains(installCheckLine(out, "K15", "antigravity"), "PASS") {
+		t.Fatal(out)
+	}
+	if b, err := os.ReadFile(filepath.Join(plugin, "mcp_config.json")); err != nil || !strings.Contains(string(b), "CROSSTALK_NO_AUTO_REFRESH") {
+		t.Fatalf("%s %v", b, err)
+	}
+	run("uninstall", "antigravity", "--yes")
+	if _, err := os.Stat(plugin); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}

@@ -51,8 +51,11 @@ func TestRefreshArmsOnlyForTheExactRegisteredCommand(t *testing.T) {
 }
 
 func TestRefreshWithOnlyOnePlugin(t *testing.T) {
-	for _, name := range []adapter.Harness{adapter.Pi} {
+	for _, name := range []adapter.Harness{adapter.Antigravity, adapter.Pi} {
 		t.Run(string(name), func(t *testing.T) {
+			if name == adapter.Antigravity && runtime.GOOS != "darwin" {
+				t.Skip("macOS only")
+			}
 			home := t.TempDir()
 			t.Setenv(harness.OffEnv, "")
 			t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))
@@ -79,7 +82,10 @@ func TestRefreshWithOnlyOnePlugin(t *testing.T) {
 				t.Fatal("ignored refresh opt-out")
 			}
 			t.Setenv(harness.OffEnv, "")
-			path := filepath.Join(home, ".pi", "agent", "extensions", "crosstalk", "index.ts")
+			path := filepath.Join(home, ".gemini", "config", "plugins", "crosstalk", "hooks.json")
+			if name == adapter.Pi {
+				path = filepath.Join(home, ".pi", "agent", "extensions", "crosstalk", "index.ts")
+			}
 			body, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)

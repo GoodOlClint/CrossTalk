@@ -1,6 +1,6 @@
 ---
 name: crosstalk
-description: Message other running agent sessions (Claude Code, Codex, OpenCode, Pi) on this Mac. Use when asked to tell, ask, check with or hand off to another session or agent; when a cross-session-message or a CrossTalk tool output arrives; when a CrossTalk result shows rejected, unreachable, unknown or a hint; or for list_agents, send_message, ask, reply, receive_message, claim, release, rename, attach, detach, grant.
+description: Message other running agent sessions (Claude Code, Codex, OpenCode, Pi, Antigravity CLI) on this Mac. Use when asked to tell, ask, check with or hand off to another session or agent; when a cross-session-message or a CrossTalk tool output arrives; when a CrossTalk result shows rejected, unreachable, unknown or a hint; or for list_agents, send_message, ask, reply, receive_message, claim, release, rename, attach, detach, grant.
 ---
 
 # CrossTalk
@@ -9,7 +9,7 @@ Tool names are bare here; your harness may prefix them.
 
 ## Which tool
 
-- `list_agents` first. The row with `you: true` is this session. `harness` says Claude, Codex, OpenCode or Pi; never assume a peer is your own kind.
+- `list_agents` first. The row with `you: true` is this session. `harness` says Claude, Codex, OpenCode, Pi or Antigravity CLI; never assume a peer is your own kind.
 - A row with `crosstalk: false` and `reachable: true` still takes `send_message`; only `reachable: false` means nothing reaches it. `ask` to it is refused until that session binds, so send a new `ask` afterwards: a Claude session binds within a few seconds of starting, a Codex or OpenCode session on its first CrossTalk call.
 - `send_message` tells (`kind` defaults to `inform`). `command` carries no extra authority.
 - `ask` needs an answer. It returns at once and the answer arrives later as a new message. Do not poll or wait in a loop.
@@ -19,6 +19,10 @@ Tool names are bare here; your harness may prefix them.
 - `rename` sets this session's own name. Use it when a brief gives you a name, especially on Codex, and call it before anything else from CrossTalk; the harness's own name for the session no longer overrides it. It changes only this session, and the name lasts across a restart.
 
 - `attach`, `detach` and `grant` manage a role inbox, an address that several sessions can hold; `claim` with `inbox:<name>` takes one that has no owner. Use them only for an inbox your user or launch brief names, never one you pick yourself.
+
+- For an Antigravity CLI peer, `delivery_mode: mailbox` signals that a send will wait. The acknowledgment `mailboxed` means the journal holds the message until the parent pulls it. The session stays idle until its next model call. Split a rejected `too_large` message into smaller pieces. Never send a second copy merely because the recipient is idle.
+
+- On `nested`, only `list_agents` is available. Leave messaging and session controls to the parent conversation.
 
 ## Addressing and reading messages
 

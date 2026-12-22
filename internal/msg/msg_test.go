@@ -211,12 +211,13 @@ func TestUUIDv7Time(t *testing.T) {
 func TestPeerNoticeNamesHarness(t *testing.T) {
 	head, tail := noticeTeammateHead, noticeTeammateTail
 	for from, name := range map[string]string{
-		"claude":   "Claude Code",
-		"codex":    "Codex",
-		"opencode": "OpenCode",
-		"pi":       "Pi",
-		"":         "agent",
-		"gemini":   "agent",
+		"claude":      "Claude Code",
+		"codex":       "Codex",
+		"opencode":    "OpenCode",
+		"pi":          "Pi",
+		"antigravity": "Antigravity",
+		"":            "agent",
+		"gemini":      "agent",
 	} {
 		want := head + name + tail
 		if got := PeerNotice(NoticeTeammate, from); got != want {

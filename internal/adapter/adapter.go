@@ -37,10 +37,11 @@ func (s State) Injectable() bool {
 type Harness string
 
 const (
-	Claude   Harness = "claude"
-	Codex    Harness = "codex"
-	OpenCode Harness = "opencode"
-	Pi       Harness = "pi"
+	Claude      Harness = "claude"
+	Codex       Harness = "codex"
+	OpenCode    Harness = "opencode"
+	Pi          Harness = "pi"
+	Antigravity Harness = "antigravity"
 )
 
 type Binding struct {
