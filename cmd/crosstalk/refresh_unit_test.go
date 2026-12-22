@@ -14,6 +14,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 
+	"github.com/GoodOlClint/crosstalk/internal/adapter"
+	"github.com/GoodOlClint/crosstalk/internal/harness"
 	"github.com/GoodOlClint/crosstalk/internal/mcpserver"
 	"github.com/GoodOlClint/crosstalk/internal/refresh"
 )
@@ -45,6 +47,50 @@ func TestRefreshArmsOnlyForTheExactRegisteredCommand(t *testing.T) {
 		if got := refreshArmed(bin, home, hs); got != c.want {
 			t.Errorf("registered %q, argv0 %q: armed=%v, want %v", c.command, bin, got, c.want)
 		}
+	}
+}
+
+func TestRefreshWithOnlyOnePlugin(t *testing.T) {
+	for _, name := range []adapter.Harness{adapter.Pi} {
+		t.Run(string(name), func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv(harness.OffEnv, "")
+			t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))
+			hs, err := harnesses(home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := harness.Lookup(hs, name)
+			env := harness.InstallEnv{
+				Home: home, Bin: filepath.Join(home, "bin", "crosstalk"), Version: mcpserver.Version, Out: io.Discard,
+				Run: func(context.Context, string, ...string) ([]byte, error) { return []byte("1.6.2"), nil },
+			}
+			only := []harness.Harness{h}
+			for _, step := range h.(harness.Installer).InstallSteps(env) {
+				if err := step.Apply(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !refreshArmed(env.Bin, home, only) || refreshArmed(env.Bin+"-other", home, only) {
+				t.Fatal("expected refresh for the installed path alone")
+			}
+			t.Setenv(harness.OffEnv, "1")
+			if refreshArmed(env.Bin, home, only) {
+				t.Fatal("ignored refresh opt-out")
+			}
+			t.Setenv(harness.OffEnv, "")
+			path := filepath.Join(home, ".pi", "agent", "extensions", "crosstalk", "index.ts")
+			body, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, append(body, []byte("edited")...), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if refreshArmed(env.Bin, home, only) {
+				t.Fatal("armed from edited plugin")
+			}
+		})
 	}
 }
 

@@ -273,6 +273,9 @@ func TestPiForeignBackupAndLinkKept(t *testing.T) {
 		if err := os.Symlink(target, s.ext()); err != nil {
 			t.Fatal(err)
 		}
+		if cmds, _ := s.h.RegisteredCommands(s.env); len(cmds) != 0 {
+			t.Error("trusted a linked extension for refresh")
+		}
 		if err := s.install(t); err == nil {
 			t.Error("install replaced a symlink")
 		}
@@ -290,6 +293,9 @@ func TestPiForeignBackupAndLinkKept(t *testing.T) {
 		}
 		if err := os.Symlink(dev, filepath.Dir(s.ext())); err != nil {
 			t.Fatal(err)
+		}
+		if cmds, _ := s.h.RegisteredCommands(s.env); len(cmds) != 0 {
+			t.Error("trusted a linked extension directory for refresh")
 		}
 		if err := s.install(t); err == nil {
 			t.Error("install wrote through a linked directory")

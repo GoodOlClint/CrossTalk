@@ -1,6 +1,6 @@
 # Plan: re-validate CrossTalk when Codex or Claude Code releases (harness-compat CI)
 
-ADR: [0029](../decisions/0029-harness-releases-are-re-validated-by-a-scheduled-ci-job-and-the-queue-gate-trusts-the-schema-not-a-version-list.md) (Provisional). Status: built through step 5 (the live proof of step 5 is a pair of forced dispatches on `main` after it merges). Written 2026-11-20. Pi is the fourth harness (`docs/plans/pi-harness.md` slice 7): legs `pi-linux` and `pi-macos`, package `@earendil-works/pi-coding-agent`, model variable `HARNESS_COMPAT_PI_MODEL`; no passing run is recorded yet.
+ADR: [0029](../decisions/0029-harness-releases-are-re-validated-by-a-scheduled-ci-job-and-the-queue-gate-trusts-the-schema-not-a-version-list.md) (Provisional). Status: built through step 5 (the live proof of step 5 is a pair of forced dispatches on `main` after it merges). Written 2026-11-20. Pi is the fourth harness (`docs/plans/pi-harness.md` slice 7): legs `pi-linux` and `pi-macos`, package `@earendil-works/pi-coding-agent`, model variable `HARNESS_COMPAT_PI_MODEL`. Both Pi 1.11.0 jobs passed on [2026-12-22](../spikes/25-pi-live-run.md#follow-up-on-2026-12-22). Recording the passing version is a separate step.
 
 ## 1. Goal and operator rulings
 
