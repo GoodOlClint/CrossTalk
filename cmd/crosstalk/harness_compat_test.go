@@ -1641,10 +1641,13 @@ func TestHarnessCompatBumpAndIssueKeyOnReportResults(t *testing.T) {
 		}
 	}
 	bump := jobs["bump"]
-	for _, want := range []string{"environment: harness-compat-bump\n", "actions/create-github-app-token@v3", "land-bump", "persist-credentials: false", `"$h" "$v" "$GITHUB_SHA"`} {
+	for _, want := range []string{"environment: harness-compat-bump\n", "actions/create-github-app-token@v3", "batch-record", "persist-credentials: false", `"$RESULTS" "$day" "$GITHUB_SHA" "$base"`} {
 		if !strings.Contains(bump, want) {
 			t.Errorf("bump lacks %q", want)
 		}
+	}
+	if strings.Count(bump, " land-bump ") != 1 || strings.Contains(bump, "while read") {
+		t.Error("expected one land-bump outside the harness loop")
 	}
 	if strings.Contains(jobs["issue"], "environment:") || strings.Contains(jobs["issue"], "create-github-app-token") || !strings.Contains(jobs["issue"], "issues: write") {
 		t.Error("issue runs on GITHUB_TOKEN with issues: write and no environment or App key")
@@ -1657,6 +1660,39 @@ func TestHarnessCompatBumpAndIssueKeyOnReportResults(t *testing.T) {
 }
 
 const compatResults = `{"codex":{"version":"0.172.0","pass":true,"legs":{}},"claude-code":{"version":"2.1.330","pass":false,"legs":{}}}`
+
+func TestHarnessCompatBatch(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq not on PATH")
+	}
+	script := filepath.Join(releaseRepoRoot(t), "scripts", "harness-compat.sh")
+	run := func(base, results, day string) (string, error) {
+		cmd := exec.Command(script, "batch-record", results, day)
+		cmd.Stdin = strings.NewReader(base)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	base := `{"claude-code":{"tested":"2.1.329","checked":"2026-11-20"}}`
+	results := strings.TrimSuffix(compatResults, "}") + `,"pi":{"version":"1.11.0","pass":true}}`
+	next, err := run(base, results, "2026-12-22")
+	if err != nil {
+		t.Fatalf("%s: %v", next, err)
+	}
+	var rows map[string]struct{ Tested, Checked string }
+	if json.Unmarshal([]byte(next), &rows) != nil || len(rows) != 3 || rows["codex"].Tested != "0.172.0" || rows["pi"].Tested != "1.11.0" || rows["pi"].Checked != "2026-12-22" || rows["claude-code"].Tested != "2.1.329" || rows["claude-code"].Checked != "2026-11-20" {
+		t.Fatal(next)
+	}
+	for _, again := range []string{results, "{}", strings.ReplaceAll(results, "true", "false")} {
+		if out, err := run(next, again, "2026-12-23"); err != nil || out != next {
+			t.Errorf("unexpected update: %s %v", out, err)
+		}
+	}
+	for _, bad := range []string{strings.Replace(results, "pi", "other", 1), strings.Replace(results, "1.11.0", "x", 1), "invalid"} {
+		if out, err := run(base, bad, "2026-12-22"); err == nil {
+			t.Errorf("accepted %s: %s", bad, out)
+		}
+	}
+}
 
 func TestHarnessCompatPassingFailingAndBumpRecord(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
@@ -2377,7 +2413,6 @@ func TestHarnessCompatPiPkgAndCheckUpdates(t *testing.T) {
 	}
 }
 
-// The record has no pi row until a run passes, so the first bump writes it.
 func TestHarnessCompatPiRecordEntry(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("jq not on PATH")

@@ -420,7 +420,7 @@ echo "gh $*" >> "$FAKE_DIR/log"
 case "$1" in
 api)
 	case "$*" in
-	*ref=main) cat "$FAKE_DIR/main_record" ;;
+	*ref=base) cat "$FAKE_DIR/main_record" ;;
 	*) cat "$FAKE_DIR/branch_record" ;;
 	esac
 	;;
@@ -442,7 +442,14 @@ exit 0
 const fakeBumpGit = `#!/bin/sh
 echo "git $*" >> "$FAKE_DIR/log"
 case "$1" in
-rev-parse) echo "abc123" ;;
+rev-parse)
+	if [ "$2" = runsha:.github/harness-compat.json ] && [ -e "$FAKE_DIR/stale" ]; then
+		echo older
+	elif [ "$2" = FETCH_HEAD ]; then
+		if [ -e "$FAKE_DIR/moved" ]; then echo changed; else echo base; fi
+	else
+		echo "abc123"
+	fi ;;
 diff) cat "$FAKE_DIR/diff" 2>/dev/null ;;
 ls-remote) [ -e "$FAKE_DIR/remote" ] && printf '%s\trefs/heads/b\n' "$(cat "$FAKE_DIR/remote")" ;;
 esac
@@ -482,7 +489,7 @@ func TestLandBump(t *testing.T) {
 	}{
 		{"new PR is verified and merged with the head guard", map[string]string{"main_record": unrecorded, "branch_record": bumped, "view_7": good}, true, "merged",
 			[]string{"git push origin HEAD:refs/heads/b", "pr create", "pr merge --squash --match-head-commit abc123"}, nil},
-		{"main already holds the version", map[string]string{"main_record": `{"codex":{"tested":"0.172.0"}}`}, true, "already recorded",
+		{"main already holds the version", map[string]string{"main_record": bumped}, true, "already recorded",
 			nil, []string{"git push", "pr create", "pr merge"}},
 		{"fork PR with the same branch name is skipped, ours is made", map[string]string{"main_record": unrecorded, "branch_record": bumped, "open": "3\n", "view_3": bumpView("abc123", "Evil", "Repo", "main", true, rec), "view_7": good}, true, "skipping #3",
 			[]string{"pr create", "pr merge --squash --match-head-commit abc123 --repo Owner/Repo 7"}, []string{"pr merge --squash --match-head-commit abc123 --repo Owner/Repo 3"}},
@@ -502,8 +509,12 @@ func TestLandBump(t *testing.T) {
 			nil, []string{"pr merge"}},
 		{"main moved on code before the merge: refused after the PR is clean", map[string]string{"main_record": unrecorded, "branch_record": bumped, "view_7": good, "diff": "internal/shim/shim.go\n"}, false, "changed since the tested revision",
 			[]string{"git fetch -q origin main", "git diff --name-only runsha FETCH_HEAD"}, []string{"pr merge"}},
-		{"main moved only the record: merged without --auto", map[string]string{"main_record": unrecorded, "branch_record": bumped, "view_7": good, "diff": ".github/harness-compat.json\n"}, true, "merged",
-			[]string{"git diff --name-only runsha FETCH_HEAD", "pr merge --squash --match-head-commit abc123"}, []string{"--auto"}},
+		{"record moved during checks", map[string]string{"main_record": unrecorded, "branch_record": bumped, "view_7": good, "diff": ".github/harness-compat.json\n", "moved": "yes"}, false, "base changed",
+			[]string{"git diff --name-only runsha FETCH_HEAD"}, []string{"pr merge"}},
+		{"old report cannot overwrite a later version", map[string]string{"main_record": wrongVersion, "branch_record": bumped, "view_7": good, "stale": "yes"}, false, "record changed since",
+			nil, []string{"git push", "pr create", "pr merge"}},
+		{"next day branch refused", map[string]string{"main_record": unrecorded, "branch_record": strings.Replace(bumped, "11-21", "11-22", 1), "view_7": good}, false, "refusing b",
+			nil, []string{"pr merge"}},
 		{"rerun reuses a verified open PR for the existing branch", map[string]string{"main_record": unrecorded, "branch_record": bumped, "remote": "abc123\n", "open": "5\n", "view_5": good}, true, "reusing #5",
 			[]string{"pr merge --squash --match-head-commit abc123 --repo Owner/Repo 5"}, []string{"git push", "pr create"}},
 	}
@@ -521,7 +532,7 @@ func TestLandBump(t *testing.T) {
 				}
 			}
 			env := []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "FAKE_DIR=" + fake, "LAND_PR_POLL=1", "LAND_PR_TIMEOUT=3"}
-			out, err := releaseScript(t, env, "land-bump", "Owner/Repo", "b", "the title", rec, "codex", "0.172.0", "runsha")
+			out, err := releaseScript(t, env, "land-bump", "Owner/Repo", "b", "the title", rec, compatResults, "2026-11-21", "runsha", "base")
 			if (err == nil) != c.ok {
 				t.Fatalf("err = %v, want ok=%v\n%s", err, c.ok, out)
 			}
@@ -787,10 +798,26 @@ func ciScopeRepo(t *testing.T, files map[string]string) (dir, base, head string)
 		}
 	}
 	write("main.go", "package main\n")
+	write(".github/harness-compat.json", `{"codex":{"tested":"0.1.0","checked":"2026-11-20"}}`)
 	git("add", ".")
 	git("commit", "-q", "-m", "base")
 	base = git("rev-parse", "HEAD")
 	for rel, body := range files {
+		if body == "delete" {
+			if err := os.Remove(filepath.Join(dir, rel)); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if body == "link" {
+			if err := os.Remove(filepath.Join(dir, rel)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("../main.go", filepath.Join(dir, rel)); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		if src, ok := strings.CutPrefix(body, "rename:"); ok {
 			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o755); err != nil {
 				t.Fatal(err)
@@ -809,6 +836,8 @@ func ciScopeRepo(t *testing.T, files map[string]string) (dir, base, head string)
 }
 
 func TestCIScope(t *testing.T) {
+	const rec = ".github/harness-compat.json"
+	const good = `{"codex":{"tested":"0.2.0","checked":"2026-12-22"}}`
 	zero := strings.Repeat("0", 40)
 	cases := []struct {
 		name  string
@@ -826,6 +855,18 @@ func TestCIScope(t *testing.T) {
 		{"zero before sha", map[string]string{"README.md": "x"}, zero, "code"},
 		{"go file renamed into docs", map[string]string{"docs/x.md": "rename:main.go"}, "", "code"},
 		{"no changes", map[string]string{}, "", "code"},
+		{"record only", map[string]string{rec: good}, "", "record"},
+		{"record on main", map[string]string{rec: good}, "", "code"},
+		{"record and docs", map[string]string{rec: good, "README.md": "x"}, "", "code"},
+		{"record and code", map[string]string{rec: good, "main.go": "package a"}, "", "code"},
+		{"record removed", map[string]string{rec: "delete"}, "", "invalid"},
+		{"linked record", map[string]string{rec: "link"}, "", "invalid"},
+		{"malformed record", map[string]string{rec: "{"}, "", "invalid"},
+		{"unknown harness", map[string]string{rec: strings.Replace(good, "{", `{"unknown":{},`, 1)}, "", "invalid"},
+		{"row removed", map[string]string{rec: "{}"}, "", "invalid"},
+		{"malformed version", map[string]string{rec: strings.Replace(good, "0.2.0", "bad", 1)}, "", "invalid"},
+		{"bad date", map[string]string{rec: strings.Replace(good, "12-22", "02-30", 1)}, "", "invalid"},
+		{"renamed record", map[string]string{"docs/a.md": "rename:" + rec}, "", "code"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -842,8 +883,19 @@ func TestCIScope(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(script, "ci-scope", base, head)
+			event := "pull_request"
+			if c.name == "record on main" {
+				event = "push"
+			}
+			cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME="+event)
 			cmd.Dir = dir
 			out, err := cmd.CombinedOutput()
+			if c.want == "invalid" {
+				if err == nil {
+					t.Fatalf("invalid record passed: %s", out)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("ci-scope: %v\n%s", err, out)
 			}
@@ -883,8 +935,8 @@ func TestCIWorkflowScopesTests(t *testing.T) {
 	}
 	for _, sub := range []string{"go build ./...", "go test -race -timeout 10m ./...", "go vet ./...", "gofmt -l ."} {
 		s := find(sub)
-		if s == "" || !strings.Contains(s, "steps.scope.outputs.scope != 'docs'") {
-			t.Errorf("step running %s is not skipped for docs scope:\n%s", sub, s)
+		if s == "" || !strings.Contains(s, "steps.scope.outputs.scope == 'code'") {
+			t.Errorf("step running %s must run only for code:\n%s", sub, s)
 		}
 	}
 	if strings.Contains(repoFile(t, ".github/workflows/ci.yml"), "paths:") {

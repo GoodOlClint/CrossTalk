@@ -127,6 +127,28 @@ ci-scope)
 		echo code
 		exit 0
 	}
+	if [ "$files" = .github/harness-compat.json ]; then
+		case "$(git ls-tree "$head" -- "$files")" in
+		"100644 blob "*) ;;
+		*) echo "expected a regular compatibility record" >&2; exit 1 ;;
+		esac
+		original="$(git show "$base:$files")"
+		git show "$head:$files" | jq -es --argjson base "$original" '
+			def valid_date: . + "T00:00:00Z" | . == (fromdateiso8601 | todateiso8601);
+			length == 1 and (.[0] |
+				type == "object" and length > 0 and
+				(($base | keys) - keys == []) and
+				(keys - ["claude-code", "codex", "opencode", "pi"] == []) and
+				all(.[]; keys == ["checked","tested"] and
+					(.tested | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")) and (.checked | valid_date)))' >/dev/null || {
+			echo "invalid compatibility record" >&2
+			exit 1
+		}
+		if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
+			echo record
+			exit 0
+		fi
+	fi
 	scope=docs
 	while IFS= read -r f; do
 		case "$f" in
@@ -247,24 +269,31 @@ land-pr)
 	merge_and_wait "$repo" "$pr" "$timeout" "$poll" ""
 	;;
 land-bump)
-	usage="usage: release-build.sh land-bump REPO BRANCH TITLE FILE HARNESS VERSION RUN_SHA"
+	usage="usage: release-build.sh land-bump REPO BRANCH TITLE FILE RESULTS DATE RUN_SHA BASE"
 	repo="${2:?$usage}"
 	branch="${3:?$usage}"
 	title="${4:?$usage}"
 	file="${5:?$usage}"
-	harness="${6:?$usage}"
-	version="${7:?$usage}"
+	results="${6:?$usage}"
+	day="${7:?$usage}"
 	run_sha="${8:?$usage}"
+	base="${9:?$usage}"
 	timeout="${LAND_PR_TIMEOUT:-2400}"
 	poll="${LAND_PR_POLL:-30}"
-	main_record="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/$file?ref=main")" || {
-		echo "cannot read $file on main" >&2
+	main_record="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/$file?ref=$base")" || {
+		echo "cannot read $file at $base" >&2
 		exit 1
 	}
-	on_main="$(printf '%s' "$main_record" | jq -r --arg h "$harness" '.[$h].tested // empty')"
-	if [ "$on_main" = "$version" ]; then
-		echo "already recorded on main: $harness $version"
+	expected="$(printf '%s' "$main_record" | "$(dirname "$0")/harness-compat.sh" batch-record "$results" "$day")"
+	if [ "$expected" = "$main_record" ]; then
+		echo "already recorded on main"
 		exit 0
+	fi
+	tested_record="$(git rev-parse "$run_sha:$file")"
+	base_record="$(git rev-parse "$base:$file")"
+	if [ "$tested_record" != "$base_record" ]; then
+		echo "record changed since the tested revision; rerun on main" >&2
+		exit 1
 	fi
 	remote="$(git ls-remote --heads origin "refs/heads/$branch" 2>/dev/null | awk 'NR == 1 { print $1 }')" || remote=
 	if [ -n "$remote" ]; then
@@ -277,9 +306,8 @@ land-bump)
 		echo "cannot read $file at $sha" >&2
 		exit 1
 	}
-	printf '%s' "$pushed_record" | jq -e --argjson m "$main_record" --arg h "$harness" --arg v "$version" '
-		.[$h].tested == $v and (del(.[$h]) == ($m | del(.[$h])))' >/dev/null || {
-		echo "refusing $branch at $sha: $file is not main's record with only $harness set to $version" >&2
+	printf '%s' "$pushed_record" | jq -es --argjson expected "$expected" 'length == 1 and .[0] == $expected' >/dev/null || {
+		echo "refusing $branch at $sha: $file does not match the passing versions" >&2
 		exit 1
 	}
 	verify_pr() {
@@ -313,7 +341,11 @@ land-bump)
 			echo "cannot fetch main to recheck the tested revision" >&2
 			return 1
 		}
-		"$(dirname "$0")/harness-compat.sh" tested-code "$run_sha" FETCH_HEAD "$file"
+		"$(dirname "$0")/harness-compat.sh" tested-code "$run_sha" FETCH_HEAD "$file" || return 1
+		[ "$(git rev-parse FETCH_HEAD)" = "$base" ] || {
+			echo "base changed while waiting for checks" >&2
+			return 1
+		}
 	}
 	merge_and_wait "$repo" "$pr" "$timeout" "$poll" "$sha" 1 bump_recheck
 	;;
@@ -415,7 +447,7 @@ package-linux)
 	done
 	;;
 *)
-	echo "usage: release-build.sh check-tag TAG | ci-scope BASE HEAD | is-final TAG | formula TAG DIST DIST_LINUX | land-pr REPO BRANCH TITLE | land-bump REPO BRANCH TITLE FILE HARNESS VERSION RUN_SHA | bump-marketplaces TAG | check-identity KEYCHAIN | build OUTDIR | package OUTDIR TAG | build-linux OUTDIR | package-linux OUTDIR TAG" >&2
+	echo "usage: release-build.sh check-tag TAG | ci-scope BASE HEAD | is-final TAG | formula TAG DIST DIST_LINUX | land-pr REPO BRANCH TITLE | land-bump REPO BRANCH TITLE FILE RESULTS DATE RUN_SHA BASE | bump-marketplaces TAG | check-identity KEYCHAIN | build OUTDIR | package OUTDIR TAG | build-linux OUTDIR | package-linux OUTDIR TAG" >&2
 	exit 2
 	;;
 esac
