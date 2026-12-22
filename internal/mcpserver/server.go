@@ -857,7 +857,16 @@ func errResult(e *Error) (*mcp.CallToolResult, any, error) {
 		c.Hint = h
 		e = &c
 	}
-	return &mcp.CallToolResult{IsError: true}, e, nil
+	// The SDK skips typed output encoding for error results.
+	body, err := json.Marshal(e)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{
+		IsError:           true,
+		StructuredContent: json.RawMessage(body),
+		Content:           []mcp.Content{&mcp.TextContent{Text: string(body)}},
+	}, nil, nil
 }
 
 // Bound is closed once this process has bound its first agent, by any path.

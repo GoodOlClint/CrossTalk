@@ -201,6 +201,26 @@ func TestIdentityFromParentPID(t *testing.T) {
 	}
 }
 
+func TestToolErrorIncludesTextAndStructuredDetails(t *testing.T) {
+	e := newEnv(t, 999999, NewFakeBackend())
+	res, err := e.cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "receive_message", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError || len(res.Content) != 1 {
+		t.Fatalf("want tool error with text, got %+v", res)
+	}
+	tc, ok := res.Content[0].(*mcp.TextContent)
+	var plain, structured Error
+	if !ok || json.Unmarshal([]byte(tc.Text), &plain) != nil || plain.Code != CodeUnbound || plain.Reason == "" || plain.Hint == "" {
+		t.Fatalf("missing error details in text: %+v", tc)
+	}
+	b, err := json.Marshal(res.StructuredContent)
+	if err != nil || json.Unmarshal(b, &structured) != nil || structured != plain {
+		t.Fatalf("structured error %s differs from text %s", b, tc.Text)
+	}
+}
+
 func TestUnboundServesOnlyListAgents(t *testing.T) {
 	e := newEnv(t, 999999, NewFakeBackend())
 	for _, meta := range []map[string]any{nil, {"sessionId": "S-1"}, {"threadId": ""}} {
