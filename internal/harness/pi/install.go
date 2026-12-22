@@ -369,6 +369,18 @@ func (h *Harness) UninstallSteps(env harness.InstallEnv) []harness.Step {
 	}}
 }
 
+func (h *Harness) RegisteredCommands(env harness.InstallEnv) ([]string, error) {
+	dir, err := agentDir(env.Home)
+	if err != nil {
+		return nil, err
+	}
+	x, ok := ownedFile(extPath(dir))
+	if !ok || !filepath.IsAbs(x.bin) || !bytes.Equal(x.content, Fill(x.bin, x.version, x.noRefresh, nil)) {
+		return nil, nil
+	}
+	return []string{x.bin}, nil
+}
+
 func (h *Harness) Registered(env harness.InstallEnv) (bool, error) {
 	_, x, err := h.installed(env.Home)
 	return x.owned && sameBin(x.bin, env.Bin), err

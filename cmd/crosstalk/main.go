@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/GoodOlClint/crosstalk/internal/harness"
+	"github.com/GoodOlClint/crosstalk/internal/harness/antigravity"
 	"github.com/GoodOlClint/crosstalk/internal/harness/claude"
 	"github.com/GoodOlClint/crosstalk/internal/harness/codex"
 	"github.com/GoodOlClint/crosstalk/internal/harness/codex/appserver"
@@ -39,7 +40,7 @@ commands:
   remote     host identity and config for messaging other machines and pairing
   send       send a text to an agent by name, for plain scripts
   capture    record raw Codex app-server frames for fixtures
-  hook       harness hook commands (codex session-start)
+  hook       harness hook commands (codex session-start, antigravity invocation)
   version    print the version
 `
 
@@ -125,7 +126,7 @@ func harnesses(stateDir string) ([]harness.Harness, error) {
 	})
 	oc := opencode.NewHarness(opencode.Options{Directory: registry.New(stateDir), Logger: slog.Default()})
 	ph := pi.NewHarness(pi.Options{Directory: registry.New(stateDir), Logger: slog.Default(), Host: piHost})
-	return []harness.Harness{cx, oc, ph, cl}, nil
+	return []harness.Harness{cx, oc, ph, cl, antigravity.NewHarness(stateDir)}, nil
 }
 
 // endpointList splits a comma-separated list; ws:// endpoints contain colons.
@@ -222,6 +223,14 @@ func serveClaims(ctx context.Context, hs []harness.Harness, r harness.SessionReg
 }
 
 func runHook(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 2 && args[0] == "antigravity" && (args[1] == "invocation" || args[1] == "pre-invocation") {
+		state, err := registry.DefaultDir()
+		if err != nil {
+			fmt.Fprintln(stdout, "{}")
+			return 0
+		}
+		return antigravity.Hook(stdin, stdout, state)
+	}
 	if len(args) == 2 && args[0] == "codex" && args[1] == "session-start" {
 		return codex.SessionStartHook(stdin, stdout, codex.HookOptions{})
 	}

@@ -1,8 +1,9 @@
 package mcpserver
 
-// Hints maps a stable reason or error code to the model's next step. Every
-// entry names a real tool.
+// Hints maps a stable reason or error code to the model's next step.
 var Hints = map[string]string{
+	"nested":                    "Only list_agents is available in a nested conversation. Leave messaging and session controls to the parent.",
+	"too_large":                 "Shorten the message before retrying. Send a summary and a shared file reference if available.",
 	"no_such_agent":             "No session has that name or agent_id. Run list_agents again and copy the name or agent_id from a row.",
 	"self":                      "That row is this session. Pick another row from list_agents; this session is the one with you: true.",
 	"agent_held":                "Another CrossTalk server already serves this session, usually a second install. Tell the user to remove the manual crosstalk MCP entry (claude mcp remove --scope user crosstalk) and restart this session; list_agents still works meanwhile.",

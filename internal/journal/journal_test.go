@@ -436,7 +436,8 @@ func TestRetentionPrunesAskAfterReceipt(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	j, _ := open(t, dir, Options{Now: func() time.Time { return now }})
-	weekAsk(j)
+	j.Append(Record{Type: TypeOutbound, MessageID: "ask", To: "peer", Kind: "ask", State: StateSubmitted, ContextID: "ask", Message: json.RawMessage(`{"message_id":"ask","context_id":"ask","kind":"ask"}`)})
+	j.Append(Record{Type: TypeOutbound, MessageID: "ask", To: "peer", Kind: "ask", State: StateMailboxed, ContextID: "ask"})
 	j.Append(Record{Type: TypeReceipt, MessageID: "answer", InReplyTo: "ask", Sender: "peer", ContextID: "ask"})
 	j.Close()
 
@@ -455,7 +456,11 @@ func TestRetentionPrunesAskAfterAdmittedExpiryNotice(t *testing.T) {
 	for _, tc := range []struct {
 		state string
 		kept  bool
-	}{{"accepted", false}, {"queued", false}, {"rejected", true}, {StateSubmitted, true}} {
+	}{
+		{"accepted", false}, {"queued", false}, {StateMailboxed, false},
+		{StateDelivered, false}, {StateConfirmed, false},
+		{"rejected", true}, {StateSubmitted, true},
+	} {
 		t.Run(tc.state, func(t *testing.T) {
 			dir := t.TempDir()
 			now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)

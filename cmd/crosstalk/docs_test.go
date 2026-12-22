@@ -241,7 +241,7 @@ func TestDocsDesignAndAgentsNameOpenCode(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"MailSignal", "fixed steer prompt", `"harness": "claude|codex|opencode|pi"`} {
+	for _, want := range []string{"MailSignal", "fixed steer prompt", `"harness": "claude|codex|opencode|pi|antigravity"`} {
 		if !strings.Contains(design, want) {
 			t.Errorf("design.md lacks %q", want)
 		}
@@ -280,7 +280,7 @@ func TestDocsSetupCoversPi(t *testing.T) {
 func TestDocsAndPluginNamePi(t *testing.T) {
 	for p, wants := range map[string][]string{
 		"docs/design.md": {
-			`"harness": "claude|codex|opencode|pi"`, "1.6.0", "ADR 0035", "ADR 0036", "ADR 0037",
+			`"harness": "claude|codex|opencode|pi|antigravity"`, "1.6.0", "ADR 0035", "ADR 0036", "ADR 0037",
 			"TestInjectStateTable", "TestInstallPiEndToEnd", "not yet verified (slice 9)",
 		},
 		"README.md":                       {"Claude Code, Codex, OpenCode and Pi", "not yet in a release"},
@@ -294,11 +294,11 @@ func TestDocsAndPluginNamePi(t *testing.T) {
 		"docs/_config.yml":                {"Claude Code, Codex, OpenCode and Pi"},
 		"AGENTS.md":                       {"pi-linux", "pi-macos", "@earendil-works/pi-coding-agent", "slices 1 to 7"},
 		"docs/plans/harness-compat-ci.md": {"pi-linux", "pi-macos", "@earendil-works/pi-coding-agent"},
-		"plugins/crosstalk/skills/crosstalk/SKILL.md":  {"(Claude Code, Codex, OpenCode, Pi)", "Claude, Codex, OpenCode or Pi"},
+		"plugins/crosstalk/skills/crosstalk/SKILL.md":  {"(Claude Code, Codex, OpenCode, Pi, Antigravity CLI)", "Claude, Codex, OpenCode, Pi or Antigravity CLI"},
 		"plugins/crosstalk/README.md":                  {"Claude Code, Codex, OpenCode and Pi"},
-		"plugins/crosstalk/.claude-plugin/plugin.json": {"(Claude Code, Codex, OpenCode, Pi)"},
-		"plugins/crosstalk/.codex-plugin/plugin.json":  {"(Claude Code, Codex, OpenCode, Pi)"},
-		".claude-plugin/marketplace.json":              {"(Claude Code, Codex, OpenCode, Pi)"},
+		"plugins/crosstalk/.claude-plugin/plugin.json": {"(Claude Code, Codex, OpenCode, Pi, Antigravity CLI)"},
+		"plugins/crosstalk/.codex-plugin/plugin.json":  {"(Claude Code, Codex, OpenCode, Pi, Antigravity CLI)"},
+		".claude-plugin/marketplace.json":              {"(Claude Code, Codex, OpenCode, Pi, Antigravity CLI)"},
 	} {
 		doc := repoFile(t, p)
 		for _, want := range wants {

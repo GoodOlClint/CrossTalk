@@ -11,6 +11,8 @@ Agents must find each other by name. Both harnesses already publish a live regis
 
 ## Decision
 
+**[Antigravity CLI, decision 0012](0012-antigravity-harness-via-hook-mailbox.md).** Antigravity CLI has descriptor-only discovery. A verified top-level invocation hook or binding tool call creates the descriptor. A later prompt can retry if server startup was slow.
+
 Discovery has no daemon. Each shim writes one descriptor per agent it serves to `~/.local/state/crosstalk/agents/<agent_id>.json` (agent_id, name, harness, role, owner, pid, harness_pid, harness_started_at, instance_id, cwd, session_ref, harness_endpoint, harness_version, a2a_url, uds_path, credential_ref, installed, started_at, protocol) after its listeners are up, atomically, and removes only its own instance's file on exit. `agent_id` is a stable hash of harness and session_ref; the name is an alias set from the harness-provided session name. `list_agents` enumerates every Claude session from `~/.claude/sessions` and every loaded Codex thread from `thread/loaded/list` and `thread/read` on the known app-server endpoints (the default control socket, `CROSSTALK_CODEX_ENDPOINTS`, and the `harness_endpoint` of live Codex descriptors; a daemon on none of those is not discovered), merges them with the descriptor directory, and prunes descriptors whose pid is dead or reused.
 
 A Codex row also carries `backend` (`reachable`, `unreachable` or `unknown`), the hosting app-server's reachability to its OpenAI backend ([ADR 0025](0025-codex-backend-reachability-from-account-ratelimits-read.md)); Claude rows and descriptor-only rows omit it.

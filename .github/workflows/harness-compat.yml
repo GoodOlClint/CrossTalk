@@ -310,20 +310,22 @@ jobs:
           set -eu
           git remote add upstream "https://github.com/$GITHUB_REPOSITORY.git"
           git fetch -q upstream main "$GITHUB_SHA"
-          scripts/harness-compat.sh tested-code "$GITHUB_SHA" upstream/main .github/harness-compat.json
-          scripts/harness-compat.sh passing "$RESULTS" | while read -r h v; do
-            branch="harness-compat-$h-$v"
-            git fetch -q upstream main
-            git checkout -q -B "$branch" upstream/main
-            scripts/harness-compat.sh bump-record .github/harness-compat.json "$h" "$v" "$(date -u +%F)"
-            if git diff --quiet -- .github/harness-compat.json; then
-              echo "record already holds $h $v"
-              continue
-            fi
-            git -c user.name='crosstalk-release[bot]' -c user.email='crosstalk-release[bot]@users.noreply.github.com' \
-              commit -q -m "harness-compat: record $h $v as tested" .github/harness-compat.json
-            scripts/release-build.sh land-bump "$GITHUB_REPOSITORY" "$branch" "harness-compat: record $h $v as tested" .github/harness-compat.json "$h" "$v" "$GITHUB_SHA"
-          done
+          base="$(git rev-parse upstream/main)"
+          file=.github/harness-compat.json
+          scripts/harness-compat.sh tested-code "$GITHUB_SHA" "$base" "$file"
+          git checkout -q --detach "$base"
+          day="$(date -u +%F)"
+          scripts/harness-compat.sh batch-record "$RESULTS" "$day" < "$file" > "$file.next"
+          mv "$file.next" "$file"
+          if git diff --quiet -- "$file"; then
+            echo "no passing version changed"
+            exit 0
+          fi
+          title="harness-compat: record passing versions for $day"
+          git -c user.name='crosstalk-release[bot]' -c user.email='crosstalk-release[bot]@users.noreply.github.com' \
+            commit -q -m "$title" "$file"
+          branch="harness-compat-$(git rev-parse 'HEAD^{tree}')"
+          scripts/release-build.sh land-bump "$GITHUB_REPOSITORY" "$branch" "$title" "$file" "$RESULTS" "$day" "$GITHUB_SHA" "$base"
 
   issue:
     name: Open issues for failures

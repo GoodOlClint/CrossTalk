@@ -184,6 +184,13 @@ func (r *Receiver) mailboxedIDs() ([]string, error) {
 	return ids, nil
 }
 
+func (r *Receiver) HasMail() (bool, error) {
+	r.pullMu.Lock()
+	defer r.pullMu.Unlock()
+	ids, err := r.mailboxedIDs()
+	return len(ids) > 0, err
+}
+
 func (r *Receiver) pull(after string, limit int) ([]Entry, bool, error) {
 	rs, err := r.j.Records()
 	if err != nil {
@@ -295,6 +302,21 @@ func (r *Receiver) pull(after string, limit int) ([]Entry, bool, error) {
 	for _, mk := range order[stopped:] {
 		if !mk.out && idx[mk.dedupeKey].latest.State == journal.StateMailboxed {
 			more = true
+		}
+	}
+	if r.fits != nil {
+		for i, en := range out {
+			if !r.fits([]Entry{en}) {
+				out[i] = Entry{Direction: en.Direction, MessageID: en.MessageID, State: en.State, Reason: ReasonTooLarge}
+				keys[i] = dedupeKey{}
+			}
+			if !r.fits(out[:i+1]) {
+				if i == 0 {
+					return nil, false, errors.New("mailbox limit cannot fit a size warning")
+				}
+				out, more = out[:i], true
+				break
+			}
 		}
 	}
 	for i := range out {

@@ -228,6 +228,14 @@ func runInstall(mode string, args []string, in io.Reader, tty bool, stdout, stde
 	slices.SortFunc(all, func(a, b installTarget) int { return strings.Compare(a.name, b.name) })
 	for _, t := range all {
 		named := slices.Contains(o.names, t.name)
+		explicit, optIn := t.in.(harness.ExplicitInstaller)
+		if optIn && !named && mode != "uninstall" && !o.check {
+			if len(o.names) == 0 && t.in.Found() {
+				fmt.Fprintf(stdout, "%s: skipped, use crosstalk install %s to opt in\n", t.name, t.name)
+			}
+			known = slices.DeleteFunc(known, func(name string) bool { return name == t.name })
+			continue
+		}
 		switch {
 		case len(o.names) > 0 && !named:
 		case !t.in.Found() && named:
@@ -236,6 +244,15 @@ func runInstall(mode string, args []string, in io.Reader, tty bool, stdout, stde
 		case !t.in.Found():
 			fmt.Fprintf(stdout, "%s: not found on PATH, skipped\n", t.name)
 		default:
+			if optIn && mode == "uninstall" && !named {
+				if _, err := t.in.SetUp(harness.InstallEnv{Home: home}); err != nil {
+					fmt.Fprintf(stdout, "%s: skipped, %v\n", t.name, err)
+					continue
+				}
+			}
+			if optIn && mode != "uninstall" && !o.check {
+				fmt.Fprintln(stdout, explicit.InstallWarning())
+			}
 			targets = append(targets, t)
 		}
 	}
