@@ -14,7 +14,7 @@ var ErrUntestedVersion = errors.New("pi: version outside the tested set")
 // major.minor pairs verified live. Other minors of a tested major warn (D1).
 var (
 	TestedMajors = []int{1}
-	TestedMinors = []string{"1.6"}
+	TestedMinors = []string{"1.6", "1.11"}
 )
 
 var versionSyntax = regexp.MustCompile(`^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$`)

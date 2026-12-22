@@ -193,9 +193,9 @@ func TestMarketplacesPinToReleaseTag(t *testing.T) {
 	}
 }
 
-func TestVersionIs030AndManifestsMatch(t *testing.T) {
-	if mcpserver.Version != "0.3.0" {
-		t.Errorf("binary version %s, want 0.3.0", mcpserver.Version)
+func TestVersionIs040AndManifestsMatch(t *testing.T) {
+	if mcpserver.Version != "0.4.0" {
+		t.Errorf("binary version %s, want 0.4.0", mcpserver.Version)
 	}
 	for _, f := range []string{filepath.Join(pluginDir, ".claude-plugin/plugin.json"), filepath.Join(pluginDir, ".codex-plugin/plugin.json")} {
 		if v := readJSON(t, f)["version"]; v != mcpserver.Version {

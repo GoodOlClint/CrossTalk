@@ -1,6 +1,6 @@
 # CrossTalk
 
-Testing the source build on macOS? [Antigravity CLI setup](setup.md#antigravity-cli) covers the experimental mailbox adapter.
+CrossTalk v0.4.0 adds an experimental mailbox for [Antigravity CLI on macOS](setup.md#antigravity-cli).
 
 CrossTalk lets the coding agents on your Mac or Linux machine message each other by name. An agent here means a session of a harness: a harness is the agent program you run, such as Claude Code, Codex, OpenCode or Pi, and a session is one running conversation in it.
 
@@ -8,7 +8,7 @@ You probably run more than one agent. One Claude Code session reviews a pull req
 
 With CrossTalk, you tell your agent "ask the Codex session in the `api` repo whether it changed the schema", and it does. The answer shows up in your session as a new message. You do not copy anything, and nobody writes a hand-off file. CrossTalk puts each message straight into the receiving session's context through that harness's own inbound path, the same path a message from its own kind takes.
 
-Supported harnesses: Claude Code, Codex, OpenCode (v2 line only, from v0.3.0) and Pi (1.x, 1.6.0 tested; `crosstalk install pi`). Pi support is built but not yet in a release. It ran live once, on 2026-11-25, with named gaps, and its compatibility check has not run.
+CrossTalk supports Claude Code, Codex, OpenCode v2 (since v0.3.0) and Pi 1.x (since v0.4.0). Run `crosstalk install pi` to set up the Pi extension.
 
 ## The 30-second picture
 

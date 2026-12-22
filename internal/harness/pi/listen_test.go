@@ -334,7 +334,7 @@ func TestUntestedMinorAccepted(t *testing.T) {
 }
 
 func TestCheckVersion(t *testing.T) {
-	for v, want := range map[string]string{"1.6.0": "ok", "1.6.3": "ok", "1.9.0": "warn", "2.0.0": "err", "0.9.0": "err", "1.6": "err", "v1.6.0": "err"} {
+	for v, want := range map[string]string{"1.6.0": "ok", "1.6.3": "ok", "1.11.0": "ok", "1.9.0": "warn", "2.0.0": "err", "0.9.0": "err", "1.6": "err", "v1.6.0": "err"} {
 		warn, err := CheckVersion(v)
 		got := "ok"
 		if err != nil {

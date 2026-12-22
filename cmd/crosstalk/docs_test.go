@@ -265,7 +265,7 @@ func TestDocsDesignAndAgentsNameOpenCode(t *testing.T) {
 func TestDocsSetupCoversPi(t *testing.T) {
 	doc := repoFile(t, "docs/setup.md")
 	for _, want := range []string{
-		"## Pi", "crosstalk install pi", "Supported Pi versions", "1.6.0", "ADR 0035", "ADR 0037",
+		"## Pi", "crosstalk install pi", "Supported Pi versions", "1.6.0", "1.11.0", "ADR 0035", "ADR 0037",
 		"extensions/crosstalk/index.ts", "$PI_CODING_AGENT_DIR", "pi mcp remove crosstalk", "writes no `mcp.json` entry",
 		"`pi mcp list` does not show CrossTalk", "`/mcp` inside a Pi session", "`/reload` restarts a session's MCP servers",
 		"wakes the session with a fixed line", "`receive_message`", "paid model turn",
@@ -283,9 +283,9 @@ func TestDocsAndPluginNamePi(t *testing.T) {
 			`"harness": "claude|codex|opencode|pi|antigravity"`, "1.6.0", "ADR 0035", "ADR 0036", "ADR 0037",
 			"TestInjectStateTable", "TestInstallPiEndToEnd", "not yet verified (slice 9)",
 		},
-		"README.md":                       {"Claude Code, Codex, OpenCode and Pi", "not yet in a release"},
+		"README.md":                       {"Claude Code, Codex, OpenCode and Pi", "Pi 1.x", "v0.4.0", "install antigravity"},
 		"docs/setup.md":                   {"restart those: end and restart Claude and Codex sessions, restart the OpenCode service, and run `/reload` in each Pi session", "OpenCode loads its MCP entries when its service starts, so restart"},
-		"docs/faq.md":                     {"Pi", "1.6.0", "crosstalk install pi", "not been run live"},
+		"docs/faq.md":                     {"Pi", "1.6.0", "crosstalk install pi", "1.11.0", "v0.4.0"},
 		"docs/how-it-works.md":            {"Pi", "1.6.0", "crosstalk install pi", "no approval prompt"},
 		"docs/examples.md":                {"OpenCode", "Pi"},
 		"docs/contributing.md":            {"internal/harness/pi"},

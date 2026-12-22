@@ -1,6 +1,6 @@
 {
   "name": "crosstalk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Message other running agent sessions (Claude Code, Codex, OpenCode, Pi, Antigravity CLI) on this Mac by name.",
   "author": {
     "name": "GoodOlClint",
