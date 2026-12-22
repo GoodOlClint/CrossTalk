@@ -11,7 +11,7 @@
         "source": "git-subdir",
         "url": "https://github.com/GoodOlClint/CrossTalk.git",
         "path": "plugins/crosstalk",
-        "ref": "v0.3.0"
+        "ref": "v0.4.0"
       },
       "description": "Message other running agent sessions (Claude Code, Codex, OpenCode, Pi, Antigravity CLI) on this Mac by name.",
       "version": "0.4.0",
