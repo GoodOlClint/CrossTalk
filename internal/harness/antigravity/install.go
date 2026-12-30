@@ -23,7 +23,7 @@ func (*Harness) Found() bool {
 }
 
 func (*Harness) InstallWarning() string {
-	return "Antigravity CLI is experimental. Review Google's terms on third-party access and possible account suspension before installing. Other Antigravity clients share this plugin directory and may see agent names. Tool calls and end-of-turn continuations can consume quota and require approval (pass --no-stop-delivery to disable continuations). Start with agy --no-server."
+	return "Antigravity CLI is experimental. Review Google's terms on third-party access and possible account suspension before installing. Other Antigravity clients share this plugin directory and may see agent names. Tool calls and end-of-turn continuations can consume quota and require approval (pass --no-stop-delivery to disable continuations). Start standalone agy (use agy --no-server if sharedServer is enabled)."
 }
 
 type pluginLayout int
@@ -300,7 +300,7 @@ func (*Harness) PluginCheck(_ context.Context, env harness.InstallEnv) harness.C
 func (h *Harness) Checks(ctx context.Context, env harness.InstallEnv) []harness.CheckResult {
 	cfg := h.PluginCheck(ctx, env)
 	warning, err := installVersion(ctx, env)
-	v := harness.CheckResult{ID: "K15", OK: true, Detail: "start with agy --no-server and send a prompt to register. Try list_agents on a later prompt if missing. Mail waits for a turn."}
+	v := harness.CheckResult{ID: "K15", OK: true, Detail: "start standalone agy and send a prompt to register (use agy --no-server if sharedServer is enabled). Try list_agents on a later prompt if missing. Mail waits for a turn."}
 	if err != nil {
 		v.OK = false
 		v.Detail = err.Error()

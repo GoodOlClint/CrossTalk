@@ -1,6 +1,6 @@
 # Change Plan — Antigravity Harness Enhancements (Stop Continuation, Standalone Default, Shared Server, Linux)
 
-- **Status.** Operator-approved 2026-12-30 (peers-only continuation; `reinstall` resets to defaults). Phase 1 implemented on `feat/antigravity-stop-delivery`.
+- **Status.** Operator-approved 2026-12-30 (peers-only continuation; `reinstall` resets to defaults). Phase 1 opened as PR #398 (`feat/antigravity-stop-delivery`); Phase 2 implemented on `feat/antigravity-standalone-default`.
 - **Date:** 2026-12-30
 - **Repo baseline:** `main` at `1977c07` (post v0.4.0)
 - **Measured CLI:** `agy 1.6.6` (macOS, Homebrew cask)

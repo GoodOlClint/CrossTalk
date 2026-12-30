@@ -23,11 +23,24 @@ func TestAntigravityStandalone(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", host, "./testdata/fakeagy").CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
-	for _, mode := range []string{"--server", "--no-server"} {
-		cmd := exec.Command(host, mode, bin)
-		cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "CROSSTALK_NO_AUTO_REFRESH=1"}
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"server-flag", []string{"--server"}},
+		{"server-daemon", []string{"server", "run"}},
+		{"plain-standalone", nil},
+		{"no-server", []string{"--no-server"}},
+	} {
+		subHome, err := os.MkdirTemp("/tmp", "agytest-"+tc.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(subHome)
+		cmd := exec.Command(host, tc.args...)
+		cmd.Env = []string{"HOME=" + subHome, "PATH=/usr/bin:/bin", "CROSSTALK_NO_AUTO_REFRESH=1", "FAKEAGY_BIN=" + bin}
 		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v %s", mode, err, out)
+			t.Fatalf("%s (%v): %v %s", tc.name, tc.args, err, out)
 		}
 	}
 }
