@@ -180,20 +180,41 @@ func classifyHostArgs(args []string) (hostMode, error) {
 	return hostModeStandalone, nil
 }
 
+func hostModeAllowed(goos string, mode hostMode) bool {
+	switch mode {
+	case hostModeStandalone:
+		return goos == "darwin"
+	case hostModeSharedServer:
+		return goos == "darwin"
+	default:
+		return false
+	}
+}
+
+// IsSharedServerArgs reports whether args is an Antigravity shared CLI server
+// daemon process (antigravity [global flags...] server [run]).
+func IsSharedServerArgs(args []string) bool {
+	if len(args) == 0 || filepath.Base(args[0]) != "antigravity" {
+		return false
+	}
+	mode, err := classifyHostArgs(args)
+	return err == nil && mode == hostModeSharedServer
+}
+
 func hostPath(pid int) (string, error) {
 	exe, args, err := ownerproof.Args(pid)
 	if err != nil {
 		return "", err
 	}
-	if runtime.GOOS != "darwin" || !filepath.IsAbs(exe) || filepath.Base(exe) != "antigravity" {
-		return "", errors.New("start standalone Antigravity CLI (agy) on macOS")
+	if !filepath.IsAbs(exe) || filepath.Base(exe) != "antigravity" {
+		return "", errors.New("start Antigravity CLI (agy) on macOS")
 	}
 	mode, err := classifyHostArgs(args)
 	if err != nil {
 		return "", err
 	}
-	if mode != hostModeStandalone {
-		return "", errors.New("shared Antigravity server is not supported; start standalone agy or agy --no-server")
+	if !hostModeAllowed(runtime.GOOS, mode) {
+		return "", errors.New("unsupported Antigravity host mode on " + runtime.GOOS)
 	}
 	if ok, err := ownerproof.ExecutableIs(pid, exe); err != nil || !ok {
 		return "", errors.New("host executable changed")

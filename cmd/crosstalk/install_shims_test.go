@@ -165,11 +165,64 @@ func TestClassifyShimParent(t *testing.T) {
 		{"pi-foo", 88, parentOther},
 		{"/usr/bin/pi", 88, parentOther},
 		{"pi --mode rpc", 88, parentOther},
+		{"/opt/homebrew/Caskroom/antigravity-cli/1.6.6/antigravity", 88, parentAntigravity},
+		{"/opt/homebrew/Caskroom/antigravity-cli/1.6.6/antigravity --no-server", 88, parentAntigravity},
+		{"/opt/homebrew/Caskroom/antigravity-cli/1.6.6/antigravity --log-file=/tmp/cli-server.log server run", 1, parentAntigravityServer},
 		{"/bin/zsh -l", 1, parentOther},
 		{"", 0, parentOther},
 	} {
 		if got := classifyShimParent(tc.cmd, tc.ppid); got != tc.want {
 			t.Errorf("classifyShimParent(%q, %d) = %d, want %d", tc.cmd, tc.ppid, got, tc.want)
+		}
+	}
+	// Real OS argv boundaries prevent prompts containing "server run" from being
+	// misclassified as the Antigravity shared server.
+	if got := classifyShimParentArgs(
+		"/opt/bin/antigravity -p review server run",
+		[]string{"/opt/bin/antigravity", "-p", "review server run"},
+		88,
+	); got != parentAntigravity {
+		t.Errorf("standalone prompt classified as %d, want parentAntigravity", got)
+	}
+	if got := classifyShimParentArgs(
+		"/opt/bin/antigravity --log-file=/tmp/cli-server.log server run",
+		[]string{"/opt/bin/antigravity", "--log-file=/tmp/cli-server.log", "server", "run"},
+		1,
+	); got != parentAntigravityServer {
+		t.Errorf("shared server classified as %d, want parentAntigravityServer", got)
+	}
+}
+
+func TestK11GroupsAntigravitySharedServerParent(t *testing.T) {
+	fakeShims(t,
+		shimProc{
+			PID:        31,
+			PPID:       9,
+			ParentCmd:  "/opt/bin/antigravity --log-file=/tmp/cli-server.log server run",
+			ParentArgs: []string{"/opt/bin/antigravity", "--log-file=/tmp/cli-server.log", "server", "run"},
+			ParentPPID: 1,
+		},
+		shimProc{
+			PID:        32,
+			PPID:       10,
+			ParentCmd:  "/opt/bin/antigravity -p review server run",
+			ParentArgs: []string{"/opt/bin/antigravity", "-p", "review server run"},
+			ParentPPID: 88,
+		},
+	)
+	rs := installShimChecks("/bin/crosstalk")
+	if len(rs) != 2 {
+		t.Fatalf("got %d results (%v), want 2", len(rs), k11Lines(rs))
+	}
+	joined := strings.Join(k11Lines(rs), "\n")
+	for _, want := range []string{
+		"under Antigravity CLI sessions",
+		"restart each Antigravity CLI session",
+		"under the Antigravity shared CLI server",
+		"run: agy server restart",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("K11 output missing %q:\n%s", want, joined)
 		}
 	}
 }
