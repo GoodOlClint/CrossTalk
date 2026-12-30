@@ -28,7 +28,7 @@ func check(err error) {
 }
 
 func main() {
-	if os.Args[1] == "--version" {
+	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		if gate := os.Getenv("FAKEAGY_VERSION_GATE"); gate != "" {
 			f, err := os.Open(gate)
 			check(err)
@@ -40,12 +40,16 @@ func main() {
 				os.Exit(1)
 			}
 		}
-		fmt.Println("1.6.2")
+		fmt.Println("1.6.6")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	bin := os.Args[2]
+	bin := os.Getenv("FAKEAGY_BIN")
+	if bin == "" {
+		panic("FAKEAGY_BIN is required")
+	}
+	rejected := len(os.Args) > 1 && (os.Args[1] == "--server" || os.Args[1] == "server")
 	dir, err := registry.DefaultDir()
 	check(err)
 	reg := registry.New(dir)
@@ -126,10 +130,10 @@ func main() {
 		panic("nested registration")
 	}
 	invoke(root, "PostInvocation", false)
-	if os.Args[1] != "--no-server" {
+	if rejected {
 		call(root, "receive_message", empty, true)
 		if ds, err := reg.List(); err != nil || len(ds) != 0 {
-			panic("registered shared host")
+			panic("registered rejected host")
 		}
 		check(cs.Close())
 		return

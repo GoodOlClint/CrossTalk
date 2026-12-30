@@ -64,9 +64,120 @@ func checkVersion(v string) (string, error) {
 		return "", errors.New("expected Antigravity CLI 1.x.y")
 	}
 	if !strings.HasPrefix(v, "1.6.") {
-		return fmt.Sprintf("Antigravity %s is untested, tested 1.6.2", v), nil
+		return fmt.Sprintf("Antigravity %s is untested, tested 1.6.6", v), nil
 	}
 	return "", nil
+}
+
+type hostMode int
+
+const (
+	hostModeUnknown hostMode = iota
+	hostModeStandalone
+	hostModeSharedServer
+)
+
+var (
+	boolHostFlags = map[string]bool{
+		"-c":                             true,
+		"--continue":                     true,
+		"--dangerously-skip-permissions": true,
+		"--disable-slash-commands":       true,
+		"--new-project":                  true,
+		"--remote-control":               true,
+		"--sandbox":                      true,
+	}
+	valueHostFlags = map[string]bool{
+		"--add-dir":            true,
+		"--agent":              true,
+		"--conversation":       true,
+		"--effort":             true,
+		"--hub-port":           true,
+		"--input-format":       true,
+		"--json-schema":        true,
+		"--log-file":           true,
+		"--mode":               true,
+		"--model":              true,
+		"--output-format":      true,
+		"-p":                   true,
+		"--print":              true,
+		"--prompt":             true,
+		"-i":                   true,
+		"--prompt-interactive": true,
+		"--print-timeout":      true,
+		"--project":            true,
+		"-r":                   true,
+		"--resume":             true,
+		"--settings":           true,
+	}
+	disallowedHostFlags = map[string]bool{
+		"--server":       true,
+		"--hub":          true,
+		"--remote-agent": true,
+	}
+)
+
+func normalizeHostFlag(name string) string {
+	if strings.HasPrefix(name, "-") && !strings.HasPrefix(name, "--") && len(name) > 2 {
+		return "-" + name
+	}
+	return name
+}
+
+func classifyHostArgs(args []string) (hostMode, error) {
+	if len(args) == 0 {
+		return hostModeUnknown, errors.New("empty host argv")
+	}
+	sawNoServer := false
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			return hostModeUnknown, errors.New("ambiguous host arguments")
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			name, val, hasEq := strings.Cut(a, "=")
+			name = normalizeHostFlag(name)
+			if name == "--no-server" {
+				if hasEq {
+					return hostModeUnknown, errors.New("ambiguous host mode")
+				}
+				sawNoServer = true
+				continue
+			}
+			if disallowedHostFlags[name] {
+				return hostModeUnknown, errors.New("unsupported Antigravity host mode")
+			}
+			if boolHostFlags[name] {
+				if hasEq && val != "true" && val != "false" {
+					return hostModeUnknown, errors.New("ambiguous boolean flag")
+				}
+				continue
+			}
+			if valueHostFlags[name] {
+				if !hasEq {
+					if i+1 >= len(args) {
+						return hostModeUnknown, errors.New("missing flag value")
+					}
+					i++
+				}
+				continue
+			}
+			return hostModeUnknown, errors.New("unknown Antigravity host flag")
+		}
+		// First positional token: only measured shared-server daemon forms are recognized.
+		if a == "server" {
+			if sawNoServer {
+				return hostModeUnknown, errors.New("ambiguous host mode")
+			}
+			rest := args[i+1:]
+			if len(rest) == 0 || (len(rest) == 1 && rest[0] == "run") {
+				return hostModeSharedServer, nil
+			}
+			return hostModeUnknown, errors.New("unsupported Antigravity server subcommand")
+		}
+		return hostModeUnknown, errors.New("unsupported Antigravity subcommand")
+	}
+	return hostModeStandalone, nil
 }
 
 func hostPath(pid int) (string, error) {
@@ -74,13 +185,15 @@ func hostPath(pid int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if runtime.GOOS != "darwin" || len(args) < 2 || args[1] != "--no-server" || !filepath.IsAbs(exe) || filepath.Base(exe) != "antigravity" {
-		return "", errors.New("start with agy --no-server on macOS")
+	if runtime.GOOS != "darwin" || !filepath.IsAbs(exe) || filepath.Base(exe) != "antigravity" {
+		return "", errors.New("start standalone Antigravity CLI (agy) on macOS")
 	}
-	for _, arg := range args[2:] {
-		if arg == "--server" || strings.HasPrefix(arg, "--server=") || strings.HasPrefix(arg, "--no-server=") {
-			return "", errors.New("ambiguous host mode")
-		}
+	mode, err := classifyHostArgs(args)
+	if err != nil {
+		return "", err
+	}
+	if mode != hostModeStandalone {
+		return "", errors.New("shared Antigravity server is not supported; start standalone agy or agy --no-server")
 	}
 	if ok, err := ownerproof.ExecutableIs(pid, exe); err != nil || !ok {
 		return "", errors.New("host executable changed")

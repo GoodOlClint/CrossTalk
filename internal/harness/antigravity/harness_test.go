@@ -105,6 +105,54 @@ func TestReminder(t *testing.T) {
 	}
 }
 
+func TestClassifyHostArgs(t *testing.T) {
+	cases := []struct {
+		name    string
+		args    []string
+		want    hostMode
+		wantErr bool
+	}{
+		{"plain standalone", []string{"/opt/bin/antigravity"}, hostModeStandalone, false},
+		{"explicit no-server", []string{"/opt/bin/antigravity", "--no-server"}, hostModeStandalone, false},
+		{"standalone with effort and model", []string{"/opt/bin/antigravity", "--effort", "low", "--model=flash"}, hostModeStandalone, false},
+		{"standalone with bool -c", []string{"/opt/bin/antigravity", "-c"}, hostModeStandalone, false},
+		{"standalone with --project server", []string{"/opt/bin/antigravity", "--project", "server"}, hostModeStandalone, false},
+		{"standalone with --remote-control", []string{"/opt/bin/antigravity", "--remote-control"}, hostModeStandalone, false},
+		{"standalone with prompt containing server run", []string{"/opt/bin/antigravity", "-p", "review server run"}, hostModeStandalone, false},
+		{"standalone with --conversation", []string{"/opt/bin/antigravity", "--conversation", root}, hostModeStandalone, false},
+		{"shared server bare", []string{"/opt/bin/antigravity", "server"}, hostModeSharedServer, false},
+		{"shared server run", []string{"/opt/bin/antigravity", "server", "run"}, hostModeSharedServer, false},
+		{"shared server with log-file=", []string{"/opt/bin/antigravity", "--log-file=/tmp/cli-server.log", "server", "run"}, hostModeSharedServer, false},
+		{"shared server with log-file space", []string{"/opt/bin/antigravity", "--log-file", "/tmp/cli-server.log", "server", "run"}, hostModeSharedServer, false},
+		{"bool -c does not swallow server", []string{"/opt/bin/antigravity", "-c", "server", "run"}, hostModeSharedServer, false},
+		{"bool --remote-control does not swallow server", []string{"/opt/bin/antigravity", "--remote-control", "server", "run"}, hostModeSharedServer, false},
+		{"reject empty argv", nil, hostModeUnknown, true},
+		{"reject --no-server=false", []string{"/opt/bin/antigravity", "--no-server=false"}, hostModeUnknown, true},
+		{"reject --no-server=true", []string{"/opt/bin/antigravity", "--no-server=true"}, hostModeUnknown, true},
+		{"reject --server", []string{"/opt/bin/antigravity", "--server"}, hostModeUnknown, true},
+		{"reject --no-server --server", []string{"/opt/bin/antigravity", "--no-server", "--server"}, hostModeUnknown, true},
+		{"reject --no-server server run", []string{"/opt/bin/antigravity", "--no-server", "server", "run"}, hostModeUnknown, true},
+		{"reject --hub", []string{"/opt/bin/antigravity", "--hub"}, hostModeUnknown, true},
+		{"reject --hub=true", []string{"/opt/bin/antigravity", "--hub=true"}, hostModeUnknown, true},
+		{"reject --remote-agent", []string{"/opt/bin/antigravity", "--remote-agent"}, hostModeUnknown, true},
+		{"reject --remote-agent=true", []string{"/opt/bin/antigravity", "--remote-agent=true"}, hostModeUnknown, true},
+		{"reject server status", []string{"/opt/bin/antigravity", "server", "status"}, hostModeUnknown, true},
+		{"reject acp", []string{"/opt/bin/antigravity", "acp"}, hostModeUnknown, true},
+		{"reject remote-control subcommand", []string{"/opt/bin/antigravity", "remote-control", "start"}, hostModeUnknown, true},
+		{"reject missing flag value", []string{"/opt/bin/antigravity", "--model"}, hostModeUnknown, true},
+		{"reject unknown flag", []string{"/opt/bin/antigravity", "--future-flag", "server"}, hostModeUnknown, true},
+		{"reject double dash", []string{"/opt/bin/antigravity", "--", "server"}, hostModeUnknown, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := classifyHostArgs(tc.args)
+			if (err != nil) != tc.wantErr || got != tc.want {
+				t.Fatalf("classifyHostArgs(%q) = (%v, %v), want (%v, err=%v)", tc.args, got, err, tc.want, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestHookInvalidInput(t *testing.T) {
 	for _, s := range []string{"{", "{}", strings.Repeat("a", 65537)} {
 		var out bytes.Buffer
