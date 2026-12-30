@@ -105,10 +105,10 @@ func TestAntigravityExplicitInstall(t *testing.T) {
 	if !strings.Contains(out, "quota") {
 		t.Fatal(out)
 	}
-	if b, err := os.ReadFile(filepath.Join(plugin, "hooks.json")); err != nil || !strings.Contains(string(b), `"Stop"`) || strings.Contains(string(b), `"enabled":false`) {
-		t.Fatalf("default install missing active Stop hook: %s %v", b, err)
+	if b, err := os.ReadFile(filepath.Join(plugin, "hooks.json")); err != nil || !strings.Contains(string(b), `"Stop"`) || strings.Contains(string(b), `"enabled":false`) || strings.Contains(string(b), `"crosstalk-cold-wake"`) {
+		t.Fatalf("default install unexpected hooks.json: %s %v", b, err)
 	}
-	// --no-stop-delivery validation: must name antigravity and cannot pair with --check.
+	// --no-stop-delivery and --cold-wake validation: must name antigravity and cannot pair with --check.
 	if code, out := installRunCmd(t, "install", "--yes", "--no-stop-delivery", "--bin-dir", bin); code != 2 || !strings.Contains(out, "antigravity") {
 		t.Fatalf("unnamed --no-stop-delivery: code=%d out=%s", code, out)
 	}
@@ -118,14 +118,28 @@ func TestAntigravityExplicitInstall(t *testing.T) {
 	if code, out := installRunCmd(t, "install", "antigravity", "--check", "--no-stop-delivery", "--bin-dir", bin); code != 2 || !strings.Contains(out, "--check") {
 		t.Fatalf("check --no-stop-delivery: code=%d out=%s", code, out)
 	}
-	// Explicit --no-stop-delivery disables Stop hook; plain reinstall resets to default-on.
-	run("install", "antigravity", "--yes", "--no-auto-refresh", "--no-stop-delivery")
-	if b, err := os.ReadFile(filepath.Join(plugin, "hooks.json")); err != nil || !strings.Contains(string(b), `"enabled":false`) {
-		t.Fatalf("--no-stop-delivery did not disable Stop hook: %s %v", b, err)
+	if code, out := installRunCmd(t, "install", "--yes", "--cold-wake", "--bin-dir", bin); code != 2 || !strings.Contains(out, "antigravity") {
+		t.Fatalf("unnamed --cold-wake: code=%d out=%s", code, out)
+	}
+	if code, out := installRunCmd(t, "install", "codex", "--yes", "--cold-wake", "--bin-dir", bin); code != 2 || !strings.Contains(out, "antigravity") {
+		t.Fatalf("codex --cold-wake: code=%d out=%s", code, out)
+	}
+	if code, out := installRunCmd(t, "install", "antigravity", "--check", "--cold-wake", "--bin-dir", bin); code != 2 || !strings.Contains(out, "--check") {
+		t.Fatalf("check --cold-wake: code=%d out=%s", code, out)
+	}
+	// Explicit --no-stop-delivery + --cold-wake installs both; rollback reinstall with
+	// --no-stop-delivery drops cold-wake; plain reinstall resets both to defaults.
+	run("install", "antigravity", "--yes", "--no-auto-refresh", "--no-stop-delivery", "--cold-wake")
+	if b, err := os.ReadFile(filepath.Join(plugin, "hooks.json")); err != nil || !strings.Contains(string(b), `"enabled":false`) || !strings.Contains(string(b), `"crosstalk-cold-wake"`) {
+		t.Fatalf("--no-stop-delivery + --cold-wake hooks.json = %s %v", b, err)
+	}
+	run("reinstall", "antigravity", "--yes", "--no-auto-refresh", "--no-stop-delivery")
+	if b, err := os.ReadFile(filepath.Join(plugin, "hooks.json")); err != nil || !strings.Contains(string(b), `"enabled":false`) || strings.Contains(string(b), `"crosstalk-cold-wake"`) {
+		t.Fatalf("rollback reinstall hooks.json = %s %v", b, err)
 	}
 	run("reinstall", "antigravity", "--yes", "--no-auto-refresh")
-	if b, err := os.ReadFile(filepath.Join(plugin, "hooks.json")); err != nil || !strings.Contains(string(b), `"Stop"`) || strings.Contains(string(b), `"enabled":false`) {
-		t.Fatalf("reinstall did not reset Stop hook to default-on: %s %v", b, err)
+	if b, err := os.ReadFile(filepath.Join(plugin, "hooks.json")); err != nil || !strings.Contains(string(b), `"Stop"`) || strings.Contains(string(b), `"enabled":false`) || strings.Contains(string(b), `"crosstalk-cold-wake"`) {
+		t.Fatalf("reinstall did not reset defaults: %s %v", b, err)
 	}
 	out = run("install", "--check")
 	if !strings.Contains(installCheckLine(out, "K15", "antigravity"), "PASS") {
@@ -149,16 +163,35 @@ func TestAntigravityMixedExperimentalInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(home, "bin")
-	code, out := installRunCmd(t, "install", "codex", "antigravity", "--yes", "--codex-no-daemon-queue", "--no-stop-delivery", "--bin-dir", bin)
+	code, out := installRunCmd(t, "install", "codex", "antigravity", "--yes", "--codex-no-daemon-queue", "--no-stop-delivery", "--cold-wake", "--bin-dir", bin)
 	if code != 0 {
 		t.Fatalf("mixed install failed: %d\n%s", code, out)
 	}
 	agyHooks := installRead(t, filepath.Join(home, ".gemini", "config", "plugins", "crosstalk", "hooks.json"))
-	if !strings.Contains(agyHooks, `"crosstalk-stop"`) || !strings.Contains(agyHooks, `"enabled":false`) {
-		t.Fatalf("mixed install dropped --no-stop-delivery: %s", agyHooks)
+	if !strings.Contains(agyHooks, `"crosstalk-stop"`) || !strings.Contains(agyHooks, `"enabled":false`) || !strings.Contains(agyHooks, `"crosstalk-cold-wake"`) {
+		t.Fatalf("mixed install dropped --no-stop-delivery or --cold-wake: %s", agyHooks)
 	}
 	codexHooks := installRead(t, filepath.Join(home, ".codex", "hooks.json"))
 	if !strings.Contains(codexHooks, "session-start") {
 		t.Fatalf("mixed install dropped --codex-no-daemon-queue: %s", codexHooks)
+	}
+}
+
+func TestAntigravityWaitAndColdWakeCLI(t *testing.T) {
+	var out, errBuf strings.Builder
+	if code := run([]string{"wait", "--help"}, &out, &errBuf); code != 0 || !strings.Contains(out.String(), "usage: crosstalk wait") {
+		t.Fatalf("wait --help: code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"wait", "unexpected"}, &out, &errBuf); code != 2 {
+		t.Fatalf("wait unexpected: code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	for _, sub := range []string{"session-start", "wake-check"} {
+		out.Reset()
+		errBuf.Reset()
+		if code := runHook([]string{"antigravity", sub}, strings.NewReader("{}"), &out, &errBuf); code != 0 || strings.TrimSpace(out.String()) != "{}" {
+			t.Fatalf("hook antigravity %s: code=%d out=%q err=%q", sub, code, out.String(), errBuf.String())
+		}
 	}
 }

@@ -40,7 +40,8 @@ commands:
   remote     host identity and config for messaging other machines and pairing
   send       send a text to an agent by name, for plain scripts
   capture    record raw Codex app-server frames for fixtures
-  hook       harness hook commands (codex session-start, antigravity invocation, antigravity stop)
+  wait       wait silently in an Antigravity session until local peer mail arrives
+  hook       harness hook commands (codex session-start, antigravity invocation|stop|session-start|wake-check)
   version    print the version
 `
 
@@ -60,6 +61,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runSend(args[1:], os.Stdin, stdout, stderr)
 	case "capture":
 		return runCapture(args[1:], stdout, stderr)
+	case "wait":
+		return runWait(args[1:], stdout, stderr)
 	case "hook":
 		return runHook(args[1:], os.Stdin, stdout, stderr)
 	case "version":
@@ -222,6 +225,18 @@ func serveClaims(ctx context.Context, hs []harness.Harness, r harness.SessionReg
 	}
 }
 
+func runWait(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		fmt.Fprintln(stdout, "usage: crosstalk wait")
+		return 0
+	}
+	if len(args) > 0 {
+		fmt.Fprintln(stderr, "usage: crosstalk wait")
+		return 2
+	}
+	return antigravity.Wait(context.Background(), stdout, stderr)
+}
+
 func runHook(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 2 && args[0] == "antigravity" && (args[1] == "invocation" || args[1] == "pre-invocation") {
 		state, err := registry.DefaultDir()
@@ -238,6 +253,12 @@ func runHook(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 0
 		}
 		return antigravity.StopHook(stdin, stdout, state)
+	}
+	if len(args) == 2 && args[0] == "antigravity" && args[1] == "session-start" {
+		return antigravity.SessionStartHook(stdin, stdout)
+	}
+	if len(args) == 2 && args[0] == "antigravity" && args[1] == "wake-check" {
+		return antigravity.WakeCheckHook(stdin, stdout)
 	}
 	if len(args) == 2 && args[0] == "codex" && args[1] == "session-start" {
 		return codex.SessionStartHook(stdin, stdout, codex.HookOptions{})
