@@ -15,7 +15,10 @@ import (
 	"github.com/GoodOlClint/crosstalk/internal/harness"
 )
 
-const NoStopDeliveryOption = "antigravity-no-stop-delivery"
+const (
+	NoStopDeliveryOption = "antigravity-no-stop-delivery"
+	ColdWakeOption       = "antigravity-cold-wake"
+)
 
 // publishPluginFn is swapped only in unit tests to simulate unsupported atomic
 // rename errors on filesystems without RENAME_EXCHANGE / RENAME_SWAP.
@@ -27,7 +30,7 @@ func (*Harness) Found() bool {
 }
 
 func (*Harness) InstallWarning() string {
-	return "Antigravity CLI is experimental. Review Google's terms on third-party access and possible account suspension before installing. Other Antigravity clients share this plugin directory and may see agent names. Tool calls and end-of-turn continuations can consume quota and require approval (pass --no-stop-delivery to disable continuations). Works with standalone agy on macOS and Linux (and agy server on macOS)."
+	return "Antigravity CLI is experimental. Review Google's terms on third-party access and possible account suspension before installing. Other Antigravity clients share this plugin directory and may see agent names. Tool calls, end-of-turn continuations, and optional --cold-wake turns can consume quota and require approval (pass --no-stop-delivery to disable continuations; pass --cold-wake to auto-arm crosstalk wait for verified local peers, during which paired-host remote mail waits for the next prompt). Works with standalone agy on macOS and Linux (and agy server on macOS)."
 }
 
 type pluginLayout int
@@ -45,6 +48,7 @@ type installation struct {
 	Bin, Version string
 	NoRefresh    bool
 	Layout       pluginLayout
+	ColdWake     bool
 }
 
 func pluginDir(home string) string {
@@ -80,6 +84,14 @@ func (i installation) files() map[string][]byte {
 		events["Stop"] = []any{stopHook}
 	case layoutNoStop:
 		hooks["crosstalk-stop"] = map[string]any{"enabled": false, "Stop": []any{stopHook}}
+	}
+	if i.ColdWake && !i.Layout.legacy() {
+		sessionStartHook := map[string]any{"type": "command", "command": "exec " + quoted + " hook antigravity session-start", "timeout": 2}
+		wakeCheckHook := map[string]any{"type": "command", "command": "exec " + quoted + " hook antigravity wake-check", "timeout": 2}
+		hooks["crosstalk-cold-wake"] = map[string]any{
+			"SessionStart":  []any{sessionStartHook},
+			"PreInvocation": []any{wakeCheckHook},
+		}
 	}
 	return map[string][]byte{
 		"plugin.json":     encode(map[string]string{"name": "crosstalk", "version": i.Version, "description": "CrossTalk standalone CLI mailbox, managed by crosstalk install."}),
@@ -147,16 +159,22 @@ func inspectForWrite(home string) (installation, error) {
 		return empty, conflict
 	}
 	for _, layout := range []pluginLayout{layoutCurrent, layoutNoStop, layoutLegacyV1, layoutLegacyV0} {
-		candidate := installation{Bin: s.Command, Version: plugin.Version, NoRefresh: s.Env[harness.OffEnv] == "1", Layout: layout}
-		matched := true
-		for name, want := range candidate.files() {
-			if !bytes.Equal(files[name], want) {
-				matched = false
-				break
-			}
+		coldOptions := []bool{false}
+		if !layout.legacy() {
+			coldOptions = []bool{false, true}
 		}
-		if matched {
-			return candidate, nil
+		for _, coldWake := range coldOptions {
+			candidate := installation{Bin: s.Command, Version: plugin.Version, NoRefresh: s.Env[harness.OffEnv] == "1", Layout: layout, ColdWake: coldWake}
+			matched := true
+			for name, want := range candidate.files() {
+				if !bytes.Equal(files[name], want) {
+					matched = false
+					break
+				}
+			}
+			if matched {
+				return candidate, nil
+			}
 		}
 	}
 	return empty, conflict
@@ -221,7 +239,7 @@ func pluginStep(env harness.InstallEnv, upgrade bool) harness.Step {
 		if err != nil {
 			return err
 		}
-		next := installation{Bin: env.Bin, Version: env.Version, NoRefresh: env.NoAutoRefresh, Layout: layoutCurrent}
+		next := installation{Bin: env.Bin, Version: env.Version, NoRefresh: env.NoAutoRefresh, Layout: layoutCurrent, ColdWake: env.Experimental[ColdWakeOption]}
 		if env.Experimental[NoStopDeliveryOption] {
 			next.Layout = layoutNoStop
 		}
@@ -230,6 +248,7 @@ func pluginStep(env harness.InstallEnv, upgrade bool) harness.Step {
 				return errors.New("registration changed before upgrade")
 			}
 			next.NoRefresh = old.NoRefresh
+			next.ColdWake = old.ColdWake
 			if old.Layout == layoutNoStop {
 				next.Layout = layoutNoStop
 			}
@@ -304,7 +323,7 @@ func (*Harness) PluginCheck(_ context.Context, env harness.InstallEnv) harness.C
 func (h *Harness) Checks(ctx context.Context, env harness.InstallEnv) []harness.CheckResult {
 	cfg := h.PluginCheck(ctx, env)
 	warning, err := installVersion(ctx, env)
-	v := harness.CheckResult{ID: "K15", OK: true, Detail: "start agy (standalone or agy --server) and send a prompt to register. Try list_agents on a later prompt if missing. Mail waits for a turn; under agy server, closed tabs stay registered until agy server stop or restart."}
+	v := harness.CheckResult{ID: "K15", OK: true, Detail: "start agy (standalone or agy --server) and send a prompt to register. Try list_agents on a later prompt if missing. Mail waits for a turn unless crosstalk wait is running (manual or --cold-wake, local peers only); under agy server, closed tabs stay registered until agy server stop or restart."}
 	if err != nil {
 		v.OK = false
 		v.Detail = err.Error()

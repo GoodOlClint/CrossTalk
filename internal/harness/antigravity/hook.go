@@ -28,6 +28,11 @@ type marker struct {
 	eligible           map[string]struct{}
 	continueSeq        uint64
 	claimedContinueSeq uint64
+	wakeIDs            map[string]struct{}
+	wakeSeq            uint64
+	wakeAckSeq         uint64
+	wakeRetry          *time.Timer
+	wakeBackoff        time.Duration
 	retry              *time.Timer
 }
 
@@ -64,8 +69,9 @@ func (h *Harness) OpenMailbox(b adapter.Binding, pending bool) error {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	m := &marker{Owner: msg.NewUUIDv7(), Shim: proc, Pending: pending, eligible: make(map[string]struct{})}
+	m := &marker{Owner: msg.NewUUIDv7(), Shim: proc, Pending: pending, eligible: make(map[string]struct{}), wakeIDs: make(map[string]struct{})}
 	h.mail[b.SessionRef] = m
+	h.publishWake(b.SessionRef, m)
 	return h.publish(b.SessionRef, m)
 }
 
@@ -97,8 +103,12 @@ func (h *Harness) CloseMailbox(b adapter.Binding) {
 	}
 	delete(h.mail, b.SessionRef)
 	delete(h.projects, b.SessionRef)
+	delete(h.artifacts, b.SessionRef)
 	if m.retry != nil {
 		m.retry.Stop()
+	}
+	if m.wakeRetry != nil {
+		m.wakeRetry.Stop()
 	}
 	os.Remove(filepath.Join(h.dir, agentID(b.SessionRef)))
 	os.Remove(filepath.Join(h.dir, m.Owner))
@@ -120,6 +130,15 @@ func (h *Harness) MailSignal(_ context.Context, m msg.Message, d adapter.Deliver
 		}
 		mk.eligible[m.MessageID] = struct{}{}
 		mk.continueSeq++
+	}
+	if wakeEligible(m, d) {
+		if mk.wakeIDs == nil {
+			mk.wakeIDs = make(map[string]struct{})
+		}
+		mk.wakeIDs[m.MessageID] = struct{}{}
+		mk.wakeSeq++
+		mk.wakeBackoff = 0
+		h.publishWake(ref, mk)
 	}
 	return h.publish(ref, mk)
 }
@@ -145,6 +164,16 @@ func (h *Harness) MailPulled(_ context.Context, b adapter.Binding, _ bool, mailb
 			delete(mk.eligible, id)
 		}
 	}
+	for id := range mk.wakeIDs {
+		if _, ok := remaining[id]; !ok {
+			delete(mk.wakeIDs, id)
+		}
+	}
+	if len(mk.wakeIDs) == 0 && mk.wakeAckSeq < mk.wakeSeq {
+		mk.wakeAckSeq = mk.wakeSeq
+		mk.wakeBackoff = 0
+		h.publishWake(b.SessionRef, mk)
+	}
 	return h.publish(b.SessionRef, mk)
 }
 
@@ -158,7 +187,16 @@ func (h *Harness) claimStop(e stopEvent) bool {
 	if mk == nil || len(mk.eligible) == 0 || mk.continueSeq <= mk.claimedContinueSeq {
 		return false
 	}
+	if e.WaiterOwner == mk.Owner && mk.wakeSeq > 0 && e.WaiterLastWoken >= mk.wakeSeq && !hasStopOnlyEligible(mk) {
+		mk.claimedContinueSeq = mk.continueSeq
+		return false
+	}
 	mk.claimedContinueSeq = mk.continueSeq
+	if mk.wakeAckSeq < mk.wakeSeq {
+		mk.wakeAckSeq = mk.wakeSeq
+		mk.wakeBackoff = 0
+		h.publishWake(e.ConversationID, mk)
+	}
 	// Advance PreInvocation debounce so the immediately following
 	// PreInvocation(invocationNum: N+1) does not emit a duplicate reminder on
 	// top of Stop's reason.
@@ -236,6 +274,10 @@ func shouldContinue(in io.Reader, state string) bool {
 	var event stopEvent
 	if json.Unmarshal(data, &event) != nil || !event.valid() {
 		return false
+	}
+	if st, ok := readWaitState(event.ArtifactDirectoryPath); ok {
+		event.WaiterOwner = st.Owner
+		event.WaiterLastWoken = st.LastWoken
 	}
 	return event.requestContinue(filepath.Join(state, "antigravity"))
 }

@@ -27,16 +27,17 @@ import (
 const prefix = "antigravity.google/"
 
 type Harness struct {
-	dir      string
-	host     func(int) bool
-	version  string
-	mu       sync.Mutex
-	mail     map[string]*marker
-	projects map[string]string
+	dir       string
+	host      func(int) bool
+	version   string
+	mu        sync.Mutex
+	mail      map[string]*marker
+	projects  map[string]string
+	artifacts map[string]string
 }
 
 func NewHarness(state string) *Harness {
-	h := &Harness{dir: filepath.Join(state, "antigravity"), mail: make(map[string]*marker), projects: make(map[string]string)}
+	h := &Harness{dir: filepath.Join(state, "antigravity"), mail: make(map[string]*marker), projects: make(map[string]string), artifacts: make(map[string]string)}
 	h.host = func(pid int) bool {
 		if pid <= 1 || pid != os.Getppid() {
 			return false
@@ -264,8 +265,11 @@ func (h *Harness) Identify(_ context.Context, r harness.RequestContext) (harness
 		return harness.Session{}, false, nil
 	}
 	h.mu.Lock()
-	if r.ClaimCwd != "" {
-		h.projects[root] = r.ClaimCwd
+	if root == current {
+		h.artifacts[root] = path
+		if r.ClaimCwd != "" {
+			h.projects[root] = r.ClaimCwd
+		}
 	}
 	cwd := h.projects[root]
 	h.mu.Unlock()

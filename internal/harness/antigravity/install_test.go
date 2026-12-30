@@ -102,8 +102,49 @@ func TestPluginOwnership(t *testing.T) {
 	if err := h.InstallSteps(env)[0].Apply(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := inspect(home); err != nil || got.Layout != layoutCurrent {
+	if got, err := inspect(home); err != nil || got.Layout != layoutCurrent || got.ColdWake {
 		t.Fatalf("reinstall did not reset to default Stop delivery: %+v %v", got, err)
+	}
+
+	// Explicit --cold-wake opt-in composes with --no-stop-delivery, survives
+	// automatic upgrades, and rolls back cleanly while preserving --no-stop-delivery.
+	coldEnv := env
+	coldEnv.Experimental = map[string]bool{ColdWakeOption: true, NoStopDeliveryOption: true}
+	if err := h.InstallSteps(coldEnv)[0].Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(hooks); err != nil || !strings.Contains(string(b), `"crosstalk-cold-wake"`) || !strings.Contains(string(b), "hook antigravity session-start") || !strings.Contains(string(b), "hook antigravity wake-check") || !strings.Contains(string(b), `"crosstalk-stop"`) {
+		t.Fatalf("cold-wake + no-stop hooks.json = %s %v", b, err)
+	}
+	if !h.PluginCheck(ctx, env).OK {
+		t.Fatal("cold-wake layout failed PluginCheck")
+	}
+	env.Version = "0.3.2"
+	if err := h.PluginStep(env).Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := inspect(home); err != nil || !got.ColdWake || got.Layout != layoutNoStop || got.Version != env.Version {
+		t.Fatalf("upgrade lost --cold-wake / --no-stop-delivery: %+v %v", got, err)
+	}
+	// Rollback for downgrade: reinstall with --no-stop-delivery drops cold-wake
+	// while preserving the Stop opt-out (recognized by pre-cold-wake binaries).
+	rollbackEnv := env
+	rollbackEnv.Experimental = map[string]bool{NoStopDeliveryOption: true}
+	if err := h.InstallSteps(rollbackEnv)[0].Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := inspect(home); err != nil || got.ColdWake || got.Layout != layoutNoStop {
+		t.Fatalf("rollback did not drop --cold-wake while preserving --no-stop-delivery: %+v %v", got, err)
+	}
+	if b, err := os.ReadFile(hooks); err != nil || strings.Contains(string(b), "crosstalk-cold-wake") {
+		t.Fatalf("rollback left crosstalk-cold-wake in hooks.json: %s %v", b, err)
+	}
+	// Plain reinstall resets both flags back to defaults.
+	if err := h.InstallSteps(env)[0].Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := inspect(home); err != nil || got.ColdWake || got.Layout != layoutCurrent {
+		t.Fatalf("plain reinstall did not reset defaults: %+v %v", got, err)
 	}
 
 	if err := os.WriteFile(hooks, []byte("user edit"), 0600); err != nil {

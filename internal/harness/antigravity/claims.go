@@ -42,6 +42,8 @@ type stopEvent struct {
 	ExecutionNum                                                                                       *int
 	ContinuationActive                                                                                 *bool
 	FullyIdle                                                                                          *bool
+	WaiterOwner                                                                                        string `json:"waiter_owner,omitempty"`
+	WaiterLastWoken                                                                                    uint64 `json:"waiter_last_woken,omitempty"`
 }
 
 func (e stopEvent) valid() bool {

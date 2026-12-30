@@ -32,9 +32,9 @@ import (
 // installHarnesses builds the harness list install runs against; a test swaps it.
 var installHarnesses = harnesses
 
-const installUsageFmt = `usage: crosstalk install   [%[1]s] [--yes] [--path] [--bin-dir DIR] [--skip-rule-port] [--no-auto-refresh] [--check] [--codex-no-daemon-queue] [--no-stop-delivery] [--remote --bind ADDR [--port N] [--alias NAME]]
+const installUsageFmt = `usage: crosstalk install   [%[1]s] [--yes] [--path] [--bin-dir DIR] [--skip-rule-port] [--no-auto-refresh] [--check] [--codex-no-daemon-queue] [--no-stop-delivery] [--cold-wake] [--remote --bind ADDR [--port N] [--alias NAME]]
        crosstalk uninstall [%[1]s] [--yes] [--purge] [--bin-dir DIR]
-       crosstalk reinstall [%[1]s] [--yes] [--path] [--bin-dir DIR] [--skip-rule-port] [--no-auto-refresh] [--codex-no-daemon-queue] [--no-stop-delivery] [--remote --bind ADDR [--port N] [--alias NAME]]
+       crosstalk reinstall [%[1]s] [--yes] [--path] [--bin-dir DIR] [--skip-rule-port] [--no-auto-refresh] [--codex-no-daemon-queue] [--no-stop-delivery] [--cold-wake] [--remote --bind ADDR [--port N] [--alias NAME]]
 
   --no-auto-refresh        write CROSSTALK_NO_AUTO_REFRESH=1 into each registration: a running shim then never re-execs itself
                            when its binary is replaced (restart it by hand)
@@ -42,6 +42,10 @@ const installUsageFmt = `usage: crosstalk install   [%[1]s] [--yes] [--path] [--
                            through Codex's local queue when a message arrives; each wake is a paid model turn
   --no-stop-delivery       Antigravity only: disable the Stop hook that continues a finishing turn when a direct peer message
                            arrives (reinstall resets to enabled unless this flag is passed; automatic upgrades preserve it)
+  --cold-wake              EXPERIMENTAL, Antigravity only, off unless given: add SessionStart and PreInvocation hooks that ask
+                           the agent to run crosstalk wait in the background so verified local peer mail wakes an idle session;
+                           each wake is a paid model turn, and while parked paired-host remote mail waits for the next prompt
+                           (reinstall resets to off unless this flag is passed; automatic upgrades preserve it)
 `
 
 // installNames returns the sorted names of the harnesses that implement harness.Installer.
@@ -83,14 +87,14 @@ func usageNames() (names []string, ok bool) {
 }
 
 type installOpts struct {
-	mode                                       string
-	names                                      []string
-	yes, path, purge, check, noPort, noRefresh bool
-	binDir                                     string
-	remote, queueWake, noStopDelivery          bool
-	bind, alias                                string
-	port                                       int
-	set                                        map[string]bool
+	mode                                        string
+	names                                       []string
+	yes, path, purge, check, noPort, noRefresh  bool
+	binDir                                      string
+	remote, queueWake, noStopDelivery, coldWake bool
+	bind, alias                                 string
+	port                                        int
+	set                                         map[string]bool
 }
 
 func parseInstallArgs(mode string, args []string) (installOpts, error) {
@@ -108,6 +112,7 @@ func parseInstallArgs(mode string, args []string) (installOpts, error) {
 		fs.BoolVar(&o.remote, "remote", false, "")
 		fs.BoolVar(&o.queueWake, "codex-no-daemon-queue", false, "")
 		fs.BoolVar(&o.noStopDelivery, "no-stop-delivery", false, "")
+		fs.BoolVar(&o.coldWake, "cold-wake", false, "")
 		fs.StringVar(&o.bind, "bind", "", "")
 		fs.IntVar(&o.port, "port", 0, "")
 		fs.StringVar(&o.alias, "alias", "", "")
@@ -144,6 +149,12 @@ func parseInstallArgs(mode string, args []string) (installOpts, error) {
 	}
 	if o.noStopDelivery && !slices.Contains(o.names, "antigravity") {
 		return o, errors.New("--no-stop-delivery requires naming antigravity")
+	}
+	if o.coldWake && o.check {
+		return o, errors.New("--cold-wake cannot be used with --check")
+	}
+	if o.coldWake && !slices.Contains(o.names, "antigravity") {
+		return o, errors.New("--cold-wake requires naming antigravity")
 	}
 	if o.remote && o.yes && !o.set["bind"] {
 		return o, errors.New("--remote with --yes needs --bind ADDR; nothing remote is set up without it")
@@ -294,6 +305,12 @@ func runInstall(mode string, args []string, in io.Reader, tty bool, stdout, stde
 				env.Experimental = map[string]bool{}
 			}
 			env.Experimental[antigravity.NoStopDeliveryOption] = true
+		}
+		if o.coldWake {
+			if env.Experimental == nil {
+				env.Experimental = map[string]bool{}
+			}
+			env.Experimental[antigravity.ColdWakeOption] = true
 		}
 	}
 	ctx := context.Background()

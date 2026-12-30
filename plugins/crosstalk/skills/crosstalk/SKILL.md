@@ -20,7 +20,7 @@ Tool names are bare here; your harness may prefix them.
 
 - `attach`, `detach` and `grant` manage a role inbox, an address that several sessions can hold; `claim` with `inbox:<name>` takes one that has no owner. Use them only for an inbox your user or launch brief names, never one you pick yourself.
 
-- For an Antigravity CLI peer, `delivery_mode: mailbox` signals that a send will wait. The acknowledgment `mailboxed` means the journal holds the message until the parent pulls it. The session stays idle until its next model call. Split a rejected `too_large` message into smaller pieces. Never send a second copy merely because the recipient is idle.
+- For an Antigravity CLI peer, `delivery_mode: mailbox` signals that a send will wait. The acknowledgment `mailboxed` means the journal holds the message until the parent pulls it. The session stays idle until its next model call unless it is running `crosstalk wait` in the background (manual or `--cold-wake`, verified local peers only). Split a rejected `too_large` message into smaller pieces. Never send a second copy merely because the recipient is idle.
 
 - On `nested`, only `list_agents` is available. Leave messaging and session controls to the parent conversation.
 
