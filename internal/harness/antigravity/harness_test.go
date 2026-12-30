@@ -151,6 +151,18 @@ func TestClassifyHostArgs(t *testing.T) {
 			}
 		})
 	}
+	if !IsSharedServerArgs([]string{"/opt/bin/antigravity", "--log-file=/tmp/x.log", "server", "run"}) {
+		t.Fatal("expected IsSharedServerArgs true for server run")
+	}
+	if IsSharedServerArgs([]string{"/opt/bin/antigravity", "-p", "review server run"}) {
+		t.Fatal("prompt containing server run misclassified as shared server")
+	}
+	if !hostModeAllowed("darwin", hostModeStandalone) || !hostModeAllowed("darwin", hostModeSharedServer) {
+		t.Fatal("darwin should allow standalone and shared server")
+	}
+	if hostModeAllowed("linux", hostModeSharedServer) || hostModeAllowed("linux", hostModeStandalone) {
+		t.Fatal("linux not enabled yet in Phase 3")
+	}
 }
 
 func TestHookInvalidInput(t *testing.T) {

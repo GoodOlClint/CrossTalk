@@ -12,7 +12,9 @@ import (
 	"syscall"
 
 	"github.com/GoodOlClint/crosstalk/internal/harness"
+	"github.com/GoodOlClint/crosstalk/internal/harness/antigravity"
 	"github.com/GoodOlClint/crosstalk/internal/harness/pi"
+	"github.com/GoodOlClint/crosstalk/internal/ownerproof"
 )
 
 // shimProc is a running `crosstalk mcp` process. Current reports that it
@@ -20,6 +22,7 @@ import (
 type shimProc struct {
 	PID, PPID  int
 	ParentCmd  string
+	ParentArgs []string
 	ParentPPID int
 	Current    bool
 	Unknown    bool // the executable could not be identified; Current is false
@@ -38,6 +41,7 @@ const (
 	parentOpenCode
 	parentPi
 	parentAntigravity
+	parentAntigravityServer
 	parentOther
 )
 
@@ -45,6 +49,18 @@ const (
 // a Codex app-server whose own parent is init is the managed daemon (it
 // outlives every session); any other app-server belongs to one session.
 func classifyShimParent(cmd string, parentPPID int) shimParentKind {
+	return classifyShimParentArgs(cmd, nil, parentPPID)
+}
+
+// classifyShimParentArgs prefers exact OS process argv (when available) so
+// quoted arguments containing subcommand words cannot misclassify a host.
+func classifyShimParentArgs(cmd string, parentArgs []string, parentPPID int) shimParentKind {
+	if len(parentArgs) > 0 && filepath.Base(parentArgs[0]) == "antigravity" {
+		if antigravity.IsSharedServerArgs(parentArgs) {
+			return parentAntigravityServer
+		}
+		return parentAntigravity
+	}
 	f := strings.Fields(cmd)
 	switch {
 	case slices.Contains(f, "app-server") && len(f) > 0 && strings.Contains(filepath.Base(f[0]), "codex"):
@@ -59,6 +75,9 @@ func classifyShimParent(cmd string, parentPPID int) shimParentKind {
 	case pi.IsPiCommand(cmd):
 		return parentPi
 	case len(f) > 0 && filepath.Base(f[0]) == "antigravity":
+		if antigravity.IsSharedServerArgs(f) {
+			return parentAntigravityServer
+		}
 		return parentAntigravity
 	}
 	return parentOther
@@ -185,6 +204,11 @@ func listShims(bin string) ([]shimProc, error) {
 	for i := range shims {
 		runs, known := procRunsBin(shims[i].PID, bin)
 		shims[i].Current, shims[i].Unknown = runs, !known
+		if shims[i].PPID > 1 {
+			if _, args, err := ownerproof.Args(shims[i].PPID); err == nil {
+				shims[i].ParentArgs = args
+			}
+		}
 	}
 	return shims, nil
 }
@@ -192,13 +216,14 @@ func listShims(bin string) ([]shimProc, error) {
 const newThreadsNote = "; tools added in this version appear only in threads started after the upgrade"
 
 var shimGroupText = map[shimParentKind]struct{ who, fix string }{
-	parentDaemon:      {"the managed Codex daemon", "run: codex app-server daemon restart (it interrupts running Codex turns); an app-server you started yourself whose launcher has exited looks the same, so for that one end it and start it again instead" + newThreadsNote},
-	parentAppServer:   {"standalone Codex app-servers", "end each of those Codex sessions and start it again; its app-server then starts a new shim" + newThreadsNote},
-	parentClaude:      {"Claude Code sessions", "restart each session (in Claude, /mcp and reconnect also works)"},
-	parentOpenCode:    {"the OpenCode service", "restart the OpenCode service (opencode TUIs reconnect); it ends running turns"},
-	parentPi:          {"Pi sessions", "run /reload in each Pi session"},
-	parentAntigravity: {"Antigravity CLI sessions", "restart with agy --no-server"},
-	parentOther:       {"other parents", "restart the process that started each one"},
+	parentDaemon:            {"the managed Codex daemon", "run: codex app-server daemon restart (it interrupts running Codex turns); an app-server you started yourself whose launcher has exited looks the same, so for that one end it and start it again instead" + newThreadsNote},
+	parentAppServer:         {"standalone Codex app-servers", "end each of those Codex sessions and start it again; its app-server then starts a new shim" + newThreadsNote},
+	parentClaude:            {"Claude Code sessions", "restart each session (in Claude, /mcp and reconnect also works)"},
+	parentOpenCode:          {"the OpenCode service", "restart the OpenCode service (opencode TUIs reconnect); it ends running turns"},
+	parentPi:                {"Pi sessions", "run /reload in each Pi session"},
+	parentAntigravity:       {"Antigravity CLI sessions", "restart each Antigravity CLI session"},
+	parentAntigravityServer: {"the Antigravity shared CLI server", "run: agy server restart (it interrupts active turns)"},
+	parentOther:             {"other parents", "restart the process that started each one"},
 }
 
 // installShimChecks is K11, warn-only: it lists running crosstalk mcp
@@ -216,7 +241,7 @@ func installShimChecks(bin string) []harness.CheckResult {
 		if s.Unknown {
 			unknown = append(unknown, strconv.Itoa(s.PID))
 		} else if !s.Current {
-			k := classifyShimParent(s.ParentCmd, s.ParentPPID)
+			k := classifyShimParentArgs(s.ParentCmd, s.ParentArgs, s.ParentPPID)
 			groups[k] = append(groups[k], s)
 		}
 	}

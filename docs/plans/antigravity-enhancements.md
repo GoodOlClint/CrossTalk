@@ -1,6 +1,6 @@
 # Change Plan — Antigravity Harness Enhancements (Stop Continuation, Standalone Default, Shared Server, Linux)
 
-- **Status.** Operator-approved 2026-12-30 (peers-only continuation; `reinstall` resets to defaults). Phase 1 opened as PR #398 (`feat/antigravity-stop-delivery`); Phase 2 implemented on `feat/antigravity-standalone-default`.
+- **Status.** Operator-approved 2026-12-30 (peers-only continuation; `reinstall` resets to defaults). Phase 1 opened as PR #398; Phase 2 opened as PR #399; Phase 3 implemented on `feat/antigravity-shared-server` after live multi-workspace shared-server spike.
 - **Date:** 2026-12-30
 - **Repo baseline:** `main` at `1977c07` (post v0.4.0)
 - **Measured CLI:** `agy 1.6.6` (macOS, Homebrew cask)
@@ -160,12 +160,11 @@ All probes ran in isolated temporary Git repositories with synthetic prompts on 
 
 **Goal:** Support interactive sessions attached to `agy server` (`agy --server`, `agy agentview`, `sharedServer: auto-start`) with honest lifetime semantics, and keep App/IDE strictly gated on real measurements.
 
-**Required live spike before implementing Phase 3 (interactive `--server` probe):**
-- Start `agy server start`, open two interactive `agy --server` tabs (including **two different workspaces**!) and measure:
-  1. Whether `agy server` spawns **one** MCP shim per daemon or **one per workspace** (critical: if two shims share one daemon parent PID, `<parent>.sock` in `claims.go` will collide with `EADDRINUSE` — we must design per-shim or multiplexed claim routing if multiple shims share one parent!).
-  2. `_meta` conversation/root IDs and `artifactDirectoryPath` isolation across concurrent tabs.
-  3. Exact behavior on `/clear`, `/resume`, and closing Tab 1 while Tab 2 stays open.
-  4. Clean shutdown behavior on `agy server stop` / `agy server restart`.
+**Live interactive `--server` spike results (`agy 1.6.6`, 2026-12-30):**
+- Started `agy server start` and attached two interactive `agy --server` PTY sessions in two separate isolated Git workspaces (`ws-a` and `ws-b`) sharing the same MCP server configuration.
+- **Single MCP shim per daemon across workspaces:** `agy server` spawned **one** MCP server process for `ws-a` and sent `notifications/roots/list_changed` to that exact same process when `ws-b` opened — zero multi-shim collision on `<parent>.sock`.
+- **Per-tab isolation:** Hooks for both workspaces had the shared server daemon (`antigravity --log-file=.../daemon/cli-server.log server run`) as direct `ppid` and carried distinct `conversationId`, `rootConversationId`, `artifactDirectoryPath`, and project `cwd`.
+- **Lifecycle:** Closing Tab A and Tab B left the single MCP shim alive under the daemon; `agy server stop` cleanly closed the MCP shim's stdin and exited it.
 
 **Proposed design for 3c (contingent on the spike):**
 - Accept `hostModeSharedServer` on macOS only (gated independently of Linux until Linux shared mode is measured).

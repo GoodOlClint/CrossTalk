@@ -28,9 +28,10 @@ func TestAntigravityStandalone(t *testing.T) {
 		args []string
 	}{
 		{"server-flag", []string{"--server"}},
-		{"server-daemon", []string{"server", "run"}},
+		{"acp-subcommand", []string{"acp"}},
 		{"plain-standalone", nil},
 		{"no-server", []string{"--no-server"}},
+		{"shared-server", []string{"--log-file=/tmp/cli-server.log", "server", "run"}},
 	} {
 		subHome, err := os.MkdirTemp("/tmp", "agytest-"+tc.name)
 		if err != nil {
