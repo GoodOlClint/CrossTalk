@@ -1,6 +1,6 @@
 # CrossTalk
 
-CrossTalk v0.4.0 adds an experimental mailbox for [Antigravity CLI on macOS](setup.md#antigravity-cli).
+CrossTalk v0.4.0 adds an experimental mailbox for [Antigravity CLI](setup.md#antigravity-cli). CrossTalk v0.4.1 expands it with default-on `Stop` end-of-turn delivery, plain standalone `agy` on macOS and Linux, shared CLI server (`agy server`) on macOS, and opt-in cold idle wake (`crosstalk install antigravity --cold-wake` and `crosstalk wait`).
 
 CrossTalk lets the coding agents on your Mac or Linux machine message each other by name. An agent here means a session of a harness: a harness is the agent program you run, such as Claude Code, Codex, OpenCode or Pi, and a session is one running conversation in it.
 

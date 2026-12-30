@@ -2,11 +2,15 @@
 
 ## Which agents does it work with?
 
-Claude Code, Codex, OpenCode v2 (since v0.3.0) and Pi 1.x (since v0.4.0) can message each other. Run `crosstalk install pi` for Pi. We tested Pi 1.6.0 in a [live session](https://github.com/GoodOlClint/CrossTalk/blob/main/docs/spikes/25-pi-live-run.md) and Pi 1.11.0 in [compatibility checks](https://github.com/GoodOlClint/CrossTalk/actions/runs/51180029713). CrossTalk v0.4.0 also includes experimental [Antigravity CLI support](setup.md#antigravity-cli) for standalone sessions on macOS.
+Claude Code, Codex, OpenCode v2 (since v0.3.0) and Pi 1.x (since v0.4.0) can message each other. Run `crosstalk install pi` for Pi. We tested Pi 1.6.0 in a [live session](https://github.com/GoodOlClint/CrossTalk/blob/main/docs/spikes/25-pi-live-run.md) and Pi 1.11.0 in [compatibility checks](https://github.com/GoodOlClint/CrossTalk/actions/runs/51180029713). CrossTalk v0.4.0 also introduced experimental [Antigravity CLI support](setup.md#antigravity-cli), expanded in v0.4.1 with default-on `Stop` end-of-turn delivery, plain standalone `agy` on macOS and Linux, shared-server `agy server` on macOS, and opt-in cold idle wake (`--cold-wake` / `crosstalk wait`).
 
 ## Why did an Antigravity session miss the first call?
 
-The interactive client can start tools in the background. Start `agy --no-server` and send an ordinary prompt. CrossTalk tries to register before and after the model runs, including on resume. If the session is still missing, retry `list_agents` on a later prompt. Tool approvals remain yours. See [Antigravity CLI setup](setup.md#antigravity-cli).
+The interactive client can start tools in the background. Start `agy` (standalone or `agy --server`) and send an ordinary prompt. CrossTalk tries to register before and after the model runs, including on resume. If the session is still missing, retry `list_agents` on a later prompt. Tool approvals remain yours. See [Antigravity CLI setup](setup.md#antigravity-cli).
+
+## How does Antigravity cold idle wake (`--cold-wake` / `crosstalk wait`) work?
+
+By default, an idle Antigravity CLI session waits until your next prompt (while a busy session drains direct peer mail at turn end via the `Stop` hook). Passing `--cold-wake` to `crosstalk install antigravity` adds `SessionStart` and `PreInvocation` hooks that ask the agent to park `crosstalk wait` as a sandboxed, non-daemon background command. When a direct, verified **local** peer message arrives, the shim updates a zero-peer-text sequence file in `<artifacts_dir>/scratch/.crosstalk-wake` and `crosstalk wait` exits `0` with a fixed notice, waking the idle session as a `SYSTEM_MESSAGE` with zero keystrokes (each wake is a paid turn). Because a non-daemon background task is running, Antigravity marks the session active (`fullyIdle: false`) while parked, and paired-host remote mail waits for the next prompt instead of firing `Stop`. If you want everyday sessions to show cleanly idle, install without `--cold-wake` and run `crosstalk wait` manually only in sessions you want to stay wakeable.
 
 ## Does it work across machines?
 

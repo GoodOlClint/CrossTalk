@@ -1,6 +1,6 @@
 # CrossTalk
 
-CrossTalk v0.4.0 adds [Pi 1.x](docs/setup.md#pi) and experimental [Antigravity CLI support on macOS](docs/setup.md#antigravity-cli). Run `crosstalk install pi` for Pi. For Antigravity, run `crosstalk install antigravity`, start `agy --no-server` and send an ordinary prompt to register. Messages wait for the recipient's next model call.
+CrossTalk v0.4.0 adds [Pi 1.x](docs/setup.md#pi) and experimental [Antigravity CLI support](docs/setup.md#antigravity-cli). CrossTalk v0.4.1 expands Antigravity CLI with default-on `Stop` end-of-turn delivery (`--no-stop-delivery` to opt out), plain standalone `agy` on macOS and Linux (live Linux host verification pending), shared CLI server (`agy server` / `agy --server`) on macOS, and opt-in cold idle wake (`crosstalk install antigravity --cold-wake` / `crosstalk wait`). Run `crosstalk install pi` for Pi. For Antigravity, run `crosstalk install antigravity` (or add `--cold-wake` so verified local peer messages wake an idle session), start `agy`, and send an ordinary prompt to register.
 
 Cross-harness agent messaging for coding-agent sessions. One small process per session lets Claude Code, Codex, OpenCode and Pi sessions message each other by name, with delivery into the running session through each harness's native inbound channel: Claude Code's per-session unix socket, Codex's app-server (`turn/start.toolOutput`, `thread/inject_items`), OpenCode's local service and a Pi extension. No screen scraping, no spawn-per-request, no central router.
 
