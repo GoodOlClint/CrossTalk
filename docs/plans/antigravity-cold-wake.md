@@ -1,6 +1,6 @@
 # Change Plan — Antigravity Cold Idle Wake (`crosstalk wait` + `--cold-wake`)
 
-- **Status.** Operator-approved 2026-12-30 (keeping local-peers-only wake with documented mid-turn remote-`Stop` trade-off while parked); implemented on `feat/antigravity-cold-wake`.
+- **Status.** Operator-approved 2026-12-30 (keeping local-peers-only wake with documented mid-turn remote-`Stop` trade-off while parked); merged in PR #404 and shipped in `v0.4.1` (verified live on Homebrew `v0.4.1`: `PreInvocation` auto-armed `crosstalk wait` inside Standard Sandbox Mode with zero prompts, stayed parked cleanly for 29m29s and ~70m without timing out, and woke cold on a Codex peer message with zero keystrokes; parked waiter keeps the session marked active / `fullyIdle: false`).
 - **Date:** 2026-12-30
 - **Repo baseline:** `origin/main` at `d7e50b7` (post Antigravity Phases 1–4: PRs #398, #399, #401, #402)
 - **Measured CLI:** `agy 1.6.6` (macOS, Homebrew cask)

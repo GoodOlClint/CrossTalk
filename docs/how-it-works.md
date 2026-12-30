@@ -4,9 +4,9 @@ This is the plain-English version of the [design](design.md), which is the speci
 
 ## The pieces
 
-The experimental [Antigravity CLI adapter](setup.md#antigravity-cli) keeps incoming messages in the journal. A hook can register the parent conversation on its first prompt. Waiting mail triggers a fixed reminder during a later model call. Only a tool result contains peer text.
+The experimental [Antigravity CLI adapter](setup.md#antigravity-cli) keeps incoming messages in the journal. A hook registers the parent conversation on its first prompt. Waiting mail triggers a fixed reminder on the next model call, a single end-of-turn `Stop` continuation for direct peer mail by default (`--no-stop-delivery` to opt out), and optional cold idle wake for verified local peers when `crosstalk wait` is running (manually or via `--cold-wake`). Only `receive_message` tool output carries peer text.
 
-- A *harness* is the agent program. CrossTalk supports Claude Code, Codex, OpenCode v2 (since v0.3.0) and Pi 1.x (since v0.4.0). We tested Pi 1.6.0 and 1.11.0. Run `crosstalk install pi` for Pi. The [Antigravity CLI integration](setup.md#antigravity-cli) is experimental on macOS. A *session* is one running conversation in a harness.
+- A *harness* is the agent program. CrossTalk supports Claude Code, Codex, OpenCode v2 (since v0.3.0) and Pi 1.x (since v0.4.0). We tested Pi 1.6.0 and 1.11.0. Run `crosstalk install pi` for Pi. The [Antigravity CLI integration](setup.md#antigravity-cli) is experimental (standalone `agy` on macOS and Linux, and `agy server` on macOS since v0.4.1). A *session* is one running conversation in a harness.
 - *MCP* (Model Context Protocol) is the standard a harness uses to load extra tools from a helper program. The helper talks to the harness over standard input and output.
 - *A2A* (Agent-to-Agent) is a standard way for agent programs to message each other over HTTP.
 - The *shim* is `crosstalk mcp`, the helper program a harness starts. One shim serves each harness connection, and it ends when the harness closes it.
@@ -32,6 +32,7 @@ CrossTalk decides which session is calling on each request, not once at startup.
 - Codex: from the thread id Codex attaches to each tool call. One shim process can serve several Codex threads.
 - OpenCode: from the session id OpenCode attaches to each tool call.
 - Pi: Pi attaches no session id, so a CrossTalk extension inside Pi connects to the shim, which checks that the connection comes from the Pi process that started it.
+- Antigravity CLI: from the root and current conversation ids and artifact directory on each tool call or hook (and host verification of the parent `agy` process). Different root and current ids mark a nested subagent call, which can only call `list_agents`.
 - If none works, the call is `unbound`, and only `list_agents` runs.
 
 Each session gets an `agent_id` (the first 16 hex characters of a hash of its harness and session id). The `agent_id` does not change when you rename the session. The name is a lookup alias: the session's own name if free, otherwise a fallback built from the harness, the folder name and part of the `agent_id`.
@@ -44,6 +45,7 @@ A message has to land inside a session that is already running. CrossTalk uses t
 - Codex: the shim talks to Codex's app server (the local service that runs Codex threads). For immediate delivery from a verified sender, it starts a turn with the message as tool output: an idle thread wakes, and a busy one picks the message up at its next model step. For deferred delivery or an unverified sender, it appends the message to the thread's history without waking it (`queued`).
 - OpenCode: the shim adds the message as a prompt through OpenCode's local service. A `next_turn` message from a verified agent is stored without starting a model turn.
 - Pi: the CrossTalk extension adds the message to the session under a `[crosstalk]` label. Only a verified agent on this machine gets its own words in; for a script, another machine or an inbox copy, a fixed line wakes the session, which can start a paid turn, and tells it to call `receive_message`.
+- Antigravity CLI: the message is stored in the journal (`mailboxed`) and pulled via `receive_message`. `PreInvocation` emits a fixed reminder on the next model call; `Stop` continues a finishing turn once for direct peer mail by default (`--no-stop-delivery` to opt out); and with `crosstalk wait` running in the background (manually or via `--cold-wake`), verified local peer mail advances a zero-peer-text sequence file under `<artifacts_dir>/scratch/.crosstalk-wake` so `crosstalk wait` exits and wakes the idle session as a `SYSTEM_MESSAGE`.
 
 The result of a send is a delivery fact:
 
@@ -51,6 +53,7 @@ The result of a send is a delivery fact:
 |---|---|
 | `accepted` | Injected into the session now. |
 | `queued` | Added to the session's history for its next model request. |
+| `mailboxed` | Durable in the recipient's journal, waiting for `receive_message` (Antigravity CLI and Codex `--no-daemon`). |
 | `rejected` | Refused by policy or limits. Not injected. |
 | `unreachable` | Not delivered. |
 | `unknown` | Unclear what happened. Do not resend blindly. |

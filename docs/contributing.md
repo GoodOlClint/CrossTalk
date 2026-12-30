@@ -4,7 +4,7 @@ CrossTalk is a Go program in one repository: https://github.com/GoodOlClint/Cros
 
 ## Get going
 
-For the experimental adapter under `internal/harness/antigravity`, see [spike 26](https://github.com/GoodOlClint/CrossTalk/blob/main/docs/spikes/26-antigravity-1.6.md). The macOS test `TestAntigravityStandalone` runs a local test host and the real shim without an account.
+For the experimental adapter under `internal/harness/antigravity`, see [spike 26](https://github.com/GoodOlClint/CrossTalk/blob/main/docs/spikes/26-antigravity-1.6.md). `TestAntigravityStandalone` runs a local test host and the real shim on macOS and Linux without an account.
 
 You need Go (the version in `go.mod`).
 
@@ -39,10 +39,10 @@ The last line printed is `REMOTE_E2E inform_seconds=N reply_seconds=N`. Logs lan
 
 ## Where things are
 
-- `cmd/crosstalk`: the command line (`mcp`, `install`, `uninstall`, `reinstall`, `send`, `capture`, `version`).
+- `cmd/crosstalk`: the command line (`mcp`, `install`, `uninstall`, `reinstall`, `remote`, `send`, `capture`, `wait`, `hook`, `version`).
 - `internal/mcpserver`: the tools the model sees.
 - `internal/shim`, `internal/receiver`, `internal/a2a`, `internal/udsingress`: the shim, the one receiver chain every inbound message passes through, and the two ingress points.
-- `internal/harness/claude`, `internal/harness/codex`, `internal/harness/opencode`, `internal/harness/pi`: everything specific to one harness.
+- `internal/harness/claude`, `internal/harness/codex`, `internal/harness/opencode`, `internal/harness/pi`, `internal/harness/antigravity`: everything specific to one harness.
 - `internal/journal`, `internal/registry`, `internal/prebind`: state on disk (journals, descriptors, role inbox files, the pre-bind store).
 - `plugins/crosstalk`: the plugin and the skill that teaches a model to use the tools.
 - `docs`: this site. `docs/design.md` is the specification and `docs/decisions` holds the decision records.
