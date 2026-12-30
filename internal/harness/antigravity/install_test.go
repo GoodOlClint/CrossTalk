@@ -2,6 +2,7 @@ package antigravity
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,7 +27,7 @@ func TestPluginOwnership(t *testing.T) {
 	dir := pluginDir(home)
 	hooks := filepath.Join(dir, "hooks.json")
 	for file, keys := range map[string][]string{
-		"hooks.json":      {"PreInvocation", "PostInvocation"},
+		"hooks.json":      {"PreInvocation", "PostInvocation", "Stop", "hook antigravity stop"},
 		"mcp_config.json": {"list_agents", "ask", "send_message", "receive_message", "reply"},
 	} {
 		body, err := os.ReadFile(filepath.Join(dir, file))
@@ -39,29 +40,71 @@ func TestPluginOwnership(t *testing.T) {
 	if b, err := os.ReadFile(hooks); err != nil || !strings.Contains(string(b), `agent'\\''s bin`) {
 		t.Fatal(string(b), err)
 	}
+
+	// Frozen historical byte fixtures: Legacy v0 (pre-only, 1 eager tool) and
+	// Legacy v1 (pre+post, 5 eager tools, no Stop). Never regenerate these from
+	// current code so backward-compatible upgrade detection is truly pinned.
+	quotedBin := strings.ReplaceAll(env.Bin, "'", "'\\''")
+	frozenPlugin := `{"description":"CrossTalk standalone CLI mailbox, managed by crosstalk install.","name":"crosstalk","version":"0.3.0"}` + "\n"
+	frozenV0 := map[string]string{
+		"plugin.json":     frozenPlugin,
+		"mcp_config.json": `{"mcpServers":{"crosstalk":{"args":["mcp"],"command":` + mustJSON(t, env.Bin) + `,"env":{"CROSSTALK_NO_AUTO_REFRESH":"1"},"tools":{"receive_message":{"eager":true}}}}}` + "\n",
+		"hooks.json":      `{"crosstalk":{"PreInvocation":[{"command":` + mustJSON(t, "exec '"+quotedBin+"' hook antigravity pre-invocation") + `,"timeout":2,"type":"command"}]}}` + "\n",
+	}
+	frozenV1 := map[string]string{
+		"plugin.json":     frozenPlugin,
+		"mcp_config.json": `{"mcpServers":{"crosstalk":{"args":["mcp"],"command":` + mustJSON(t, env.Bin) + `,"env":{"CROSSTALK_NO_AUTO_REFRESH":"1"},"tools":{"ask":{"eager":true},"list_agents":{"eager":true},"receive_message":{"eager":true},"reply":{"eager":true},"send_message":{"eager":true}}}}}` + "\n",
+		"hooks.json":      `{"crosstalk":{"PostInvocation":[{"command":` + mustJSON(t, "exec '"+quotedBin+"' hook antigravity invocation") + `,"timeout":2,"type":"command"}],"PreInvocation":[{"command":` + mustJSON(t, "exec '"+quotedBin+"' hook antigravity invocation") + `,"timeout":2,"type":"command"}]}}` + "\n",
+	}
 	env.NoAutoRefresh = false
-	legacy := installation{Bin: env.Bin, Version: env.Version, NoRefresh: true, Legacy: true}
-	for name, data := range legacy.files() {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
-			t.Fatal(err)
+	for name, fixture := range map[string]map[string]string{"legacyV0": frozenV0, "legacyV1": frozenV1} {
+		for file, data := range fixture {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if ok, err := h.Registered(env); !ok || err != nil {
+			t.Fatalf("%s Registered = %v %v, want true", name, ok, err)
+		}
+		if h.PluginCheck(ctx, env).OK {
+			t.Fatalf("%s reported current", name)
+		}
+		if err := h.PluginStep(env).Apply(ctx); err != nil {
+			t.Fatalf("%s upgrade: %v", name, err)
+		}
+		if got, err := inspect(home); err != nil || !got.NoRefresh || got.Layout != layoutCurrent {
+			t.Fatalf("%s after upgrade = %+v %v", name, got, err)
 		}
 	}
-	if h.PluginCheck(ctx, env).OK {
-		t.Fatal("legacy hooks reported current")
-	}
-	if err := h.PluginStep(env).Apply(ctx); err != nil {
+
+	// Explicit --no-stop-delivery opt-out must survive automatic upgrades,
+	// while a plain reinstall (InstallSteps without the flag) resets to default.
+	noStopEnv := env
+	noStopEnv.Experimental = map[string]bool{NoStopDeliveryOption: true}
+	if err := h.InstallSteps(noStopEnv)[0].Apply(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := inspect(home); err != nil || !got.NoRefresh || got.Legacy {
-		t.Fatal(got, err)
+	if b, err := os.ReadFile(hooks); err != nil || !strings.Contains(string(b), `"crosstalk-stop"`) || !strings.Contains(string(b), `"enabled":false`) {
+		t.Fatalf("expected disabled crosstalk-stop hook: %s %v", b, err)
+	}
+	if !h.PluginCheck(ctx, env).OK {
+		t.Fatal("opt-out layout failed PluginCheck")
 	}
 	env.Version = "0.3.1"
 	if err := h.PluginStep(env).Apply(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := inspect(home); err != nil || !got.NoRefresh || got.Version != env.Version {
-		t.Fatal(got, err)
+	if got, err := inspect(home); err != nil || got.Layout != layoutNoStop || got.Version != env.Version {
+		t.Fatalf("upgrade lost --no-stop-delivery opt-out: %+v %v", got, err)
 	}
+	// Plain reinstall resets to default-on Stop delivery.
+	if err := h.InstallSteps(env)[0].Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := inspect(home); err != nil || got.Layout != layoutCurrent {
+		t.Fatalf("reinstall did not reset to default Stop delivery: %+v %v", got, err)
+	}
+
 	if err := os.WriteFile(hooks, []byte("user edit"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -73,6 +116,15 @@ func TestPluginOwnership(t *testing.T) {
 			t.Fatal("lost user edit", err)
 		}
 	}
+}
+
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func TestMissingPluginWithLinkedParent(t *testing.T) {

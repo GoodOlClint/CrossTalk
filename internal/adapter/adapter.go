@@ -56,6 +56,10 @@ type Delivery struct {
 	Mode           msg.Delivery
 	Target         Binding
 	VerifiedSender bool
+	// SenderPeer marks an authenticated peer agent (local registered agent or
+	// agent on a paired host); false for internal CrossTalk notices, local CLI
+	// sends, and unverified senders.
+	SenderPeer bool
 	// SenderRemote marks a sender on a paired host.
 	SenderRemote bool
 	// SenderHarness is the sender's harness name as the transport proved it; "" when unknown.
@@ -71,6 +75,9 @@ type Delivery struct {
 	// ReplyAddress is the target harness's NativeReplyAddress for the
 	// injecting agent; "" when it has none.
 	ReplyAddress string
+	// Replayed marks a pre-dispatch task resumed after restart rather than a
+	// fresh arrival.
+	Replayed bool
 }
 
 type SessionStatus struct {

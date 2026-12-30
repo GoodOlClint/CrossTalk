@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -35,6 +36,33 @@ func (e invocation) valid() bool {
 func (e invocation) validProject() bool {
 	return filepath.IsAbs(e.Cwd) && filepath.Clean(e.Cwd) == e.Cwd && !strings.ContainsRune(e.Cwd, 0)
 }
+
+type stopEvent struct {
+	HookEventName, ConversationID, RootConversationID, ArtifactDirectoryPath, TerminationReason, Error string
+	ExecutionNum                                                                                       *int
+	ContinuationActive                                                                                 *bool
+	FullyIdle                                                                                          *bool
+}
+
+func (e stopEvent) valid() bool {
+	return e.HookEventName == "Stop" &&
+		e.ConversationID == e.RootConversationID &&
+		valid(e.RootConversationID, e.ConversationID, e.ArtifactDirectoryPath) &&
+		e.ExecutionNum != nil && *e.ExecutionNum == 0 &&
+		e.ContinuationActive != nil && !*e.ContinuationActive &&
+		e.FullyIdle != nil && *e.FullyIdle &&
+		e.TerminationReason == "NO_TOOL_CALL" &&
+		e.Error == ""
+}
+
+type stopReply struct {
+	Continue bool `json:"continue"`
+}
+
+// peerVerifier checks that a Unix socket peer is a sibling process running the
+// same crosstalk executable with the expected arguments. Replaced only in unit
+// tests exercising in-process sockets.
+var peerVerifier = sibling
 
 func claimPath(dir string, parent int) string {
 	return filepath.Join(dir, fmt.Sprintf("%d.sock", parent))
@@ -68,7 +96,7 @@ func (e invocation) register(dir string) {
 		return
 	}
 	defer c.Close()
-	if !sibling(c.(*net.UnixConn), parent, "mcp") {
+	if !peerVerifier(c.(*net.UnixConn), parent, "mcp") {
 		return
 	}
 	c.SetDeadline(time.Now().Add(120 * time.Millisecond))
@@ -76,6 +104,25 @@ func (e invocation) register(dir string) {
 		// Keep the hook alive for peer verification and give recovery a chance to publish.
 		c.Read(make([]byte, 1))
 	}
+}
+
+func (e stopEvent) requestContinue(dir string) bool {
+	parent := os.Getppid()
+	c, err := net.DialTimeout("unix", claimPath(dir, parent), 40*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	uc := c.(*net.UnixConn)
+	if !peerVerifier(uc, parent, "mcp") {
+		return false
+	}
+	uc.SetDeadline(time.Now().Add(120 * time.Millisecond))
+	if json.NewEncoder(uc).Encode(e) != nil {
+		return false
+	}
+	var reply stopReply
+	return json.NewDecoder(io.LimitReader(uc, 1024)).Decode(&reply) == nil && reply.Continue
 }
 
 func listen(dir, path string) (*net.UnixListener, error) {
@@ -119,9 +166,16 @@ func (h *Harness) ServeClaims(ctx context.Context, r harness.SessionRegistrar) e
 	if err != nil {
 		return err
 	}
+	return h.serveClaimsListener(ctx, ln, parent, r)
+}
+
+func (h *Harness) serveClaimsListener(ctx context.Context, ln *net.UnixListener, parent int, r harness.SessionRegistrar) error {
 	defer ln.Close()
 	stop := context.AfterFunc(ctx, func() { ln.Close() })
 	defer stop()
+	sem := make(chan struct{}, 16)
+	var wg sync.WaitGroup
+	defer wg.Wait()
 	for {
 		c, err := ln.AcceptUnix()
 		if err != nil {
@@ -130,16 +184,33 @@ func (h *Harness) ServeClaims(ctx context.Context, r harness.SessionRegistrar) e
 			}
 			return err
 		}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			c.Close()
+			return nil
+		}
+		wg.Go(func() {
+			defer func() {
+				<-sem
+				c.Close()
+			}()
+			h.handleConn(ctx, c, parent, r)
+		})
+	}
+}
+
+func (h *Harness) handleConn(ctx context.Context, c *net.UnixConn, parent int, r harness.SessionRegistrar) {
+	switch {
+	case peerVerifier(c, parent, "hook", "antigravity", "invocation"):
 		h.claim(ctx, c, parent, r)
-		c.Close()
+	case peerVerifier(c, parent, "hook", "antigravity", "stop"):
+		h.handleStop(ctx, c)
 	}
 }
 
 func (h *Harness) claim(ctx context.Context, c *net.UnixConn, parent int, r harness.SessionRegistrar) {
 	c.SetReadDeadline(time.Now().Add(120 * time.Millisecond))
-	if !sibling(c, parent, "hook", "antigravity", "invocation") {
-		return
-	}
 	var e invocation
 	if json.NewDecoder(io.LimitReader(c, 8192)).Decode(&e) != nil || !e.valid() || !e.validProject() {
 		return
@@ -157,4 +228,18 @@ func (h *Harness) claim(ctx context.Context, c *net.UnixConn, parent int, r harn
 	if err := r.RegisterSession(ctx, req, e.Cwd); err != nil {
 		slog.Warn("antigravity: registration failed", "error", err)
 	}
+}
+
+func (h *Harness) handleStop(ctx context.Context, c *net.UnixConn) {
+	c.SetDeadline(time.Now().Add(120 * time.Millisecond))
+	var e stopEvent
+	if json.NewDecoder(io.LimitReader(c, 8192)).Decode(&e) != nil || !e.valid() {
+		return
+	}
+	done, ok := quiesce.Hold(ctx)
+	if !ok {
+		return
+	}
+	defer done()
+	_ = json.NewEncoder(c).Encode(stopReply{Continue: h.claimStop(e)})
 }
