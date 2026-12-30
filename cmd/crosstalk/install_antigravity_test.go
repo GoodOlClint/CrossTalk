@@ -91,7 +91,28 @@ func TestAntigravityExplicitInstall(t *testing.T) {
 	if !strings.Contains(out, "quota") {
 		t.Fatal(out)
 	}
+	if b, err := os.ReadFile(filepath.Join(plugin, "hooks.json")); err != nil || !strings.Contains(string(b), `"Stop"`) || strings.Contains(string(b), `"enabled":false`) {
+		t.Fatalf("default install missing active Stop hook: %s %v", b, err)
+	}
+	// --no-stop-delivery validation: must name antigravity and cannot pair with --check.
+	if code, out := installRunCmd(t, "install", "--yes", "--no-stop-delivery", "--bin-dir", bin); code != 2 || !strings.Contains(out, "antigravity") {
+		t.Fatalf("unnamed --no-stop-delivery: code=%d out=%s", code, out)
+	}
+	if code, out := installRunCmd(t, "install", "codex", "--yes", "--no-stop-delivery", "--bin-dir", bin); code != 2 || !strings.Contains(out, "antigravity") {
+		t.Fatalf("codex --no-stop-delivery: code=%d out=%s", code, out)
+	}
+	if code, out := installRunCmd(t, "install", "antigravity", "--check", "--no-stop-delivery", "--bin-dir", bin); code != 2 || !strings.Contains(out, "--check") {
+		t.Fatalf("check --no-stop-delivery: code=%d out=%s", code, out)
+	}
+	// Explicit --no-stop-delivery disables Stop hook; plain reinstall resets to default-on.
+	run("install", "antigravity", "--yes", "--no-auto-refresh", "--no-stop-delivery")
+	if b, err := os.ReadFile(filepath.Join(plugin, "hooks.json")); err != nil || !strings.Contains(string(b), `"enabled":false`) {
+		t.Fatalf("--no-stop-delivery did not disable Stop hook: %s %v", b, err)
+	}
 	run("reinstall", "antigravity", "--yes", "--no-auto-refresh")
+	if b, err := os.ReadFile(filepath.Join(plugin, "hooks.json")); err != nil || !strings.Contains(string(b), `"Stop"`) || strings.Contains(string(b), `"enabled":false`) {
+		t.Fatalf("reinstall did not reset Stop hook to default-on: %s %v", b, err)
+	}
 	out = run("install", "--check")
 	if !strings.Contains(installCheckLine(out, "K15", "antigravity"), "PASS") {
 		t.Fatal(out)
@@ -102,5 +123,28 @@ func TestAntigravityExplicitInstall(t *testing.T) {
 	run("uninstall", "antigravity", "--yes")
 	if _, err := os.Stat(plugin); !os.IsNotExist(err) {
 		t.Fatal(err)
+	}
+}
+
+func TestAntigravityMixedExperimentalInstall(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	home := installSandbox(t, "codex")
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "agy"), []byte("#!/bin/sh\necho 1.6.6\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(home, "bin")
+	code, out := installRunCmd(t, "install", "codex", "antigravity", "--yes", "--codex-no-daemon-queue", "--no-stop-delivery", "--bin-dir", bin)
+	if code != 0 {
+		t.Fatalf("mixed install failed: %d\n%s", code, out)
+	}
+	agyHooks := installRead(t, filepath.Join(home, ".gemini", "config", "plugins", "crosstalk", "hooks.json"))
+	if !strings.Contains(agyHooks, `"crosstalk-stop"`) || !strings.Contains(agyHooks, `"enabled":false`) {
+		t.Fatalf("mixed install dropped --no-stop-delivery: %s", agyHooks)
+	}
+	codexHooks := installRead(t, filepath.Join(home, ".codex", "hooks.json"))
+	if !strings.Contains(codexHooks, "session-start") {
+		t.Fatalf("mixed install dropped --codex-no-daemon-queue: %s", codexHooks)
 	}
 }

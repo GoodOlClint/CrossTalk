@@ -15,19 +15,32 @@ import (
 	"github.com/GoodOlClint/crosstalk/internal/harness"
 )
 
+const NoStopDeliveryOption = "antigravity-no-stop-delivery"
+
 func (*Harness) Found() bool {
 	_, err := exec.LookPath("agy")
 	return runtime.GOOS == "darwin" && err == nil
 }
 
 func (*Harness) InstallWarning() string {
-	return "Antigravity CLI is experimental. Review Google's terms on third-party access and possible account suspension before installing. Other Antigravity clients share this plugin directory and may see agent names. Tool calls can consume quota and require approval. Start with agy --no-server."
+	return "Antigravity CLI is experimental. Review Google's terms on third-party access and possible account suspension before installing. Other Antigravity clients share this plugin directory and may see agent names. Tool calls and end-of-turn continuations can consume quota and require approval (pass --no-stop-delivery to disable continuations). Start with agy --no-server."
 }
+
+type pluginLayout int
+
+const (
+	layoutCurrent  pluginLayout = iota // 5 eager tools, PreInvocation + PostInvocation + Stop
+	layoutNoStop                       // 5 eager tools, PreInvocation + PostInvocation + disabled Stop
+	layoutLegacyV1                     // 5 eager tools, PreInvocation + PostInvocation (no Stop)
+	layoutLegacyV0                     // 1 eager tool, pre-invocation (PreInvocation only)
+)
+
+func (l pluginLayout) legacy() bool { return l == layoutLegacyV0 || l == layoutLegacyV1 }
 
 type installation struct {
 	Bin, Version string
 	NoRefresh    bool
-	Legacy       bool
+	Layout       pluginLayout
 }
 
 func pluginDir(home string) string {
@@ -43,23 +56,31 @@ func (i installation) files() map[string][]byte {
 	}
 	names := []string{"list_agents", "send_message", "ask", "reply", "receive_message"}
 	action := "invocation"
-	if i.Legacy {
+	if i.Layout == layoutLegacyV0 {
 		names = []string{"receive_message"}
 		action = "pre-invocation"
 	}
 	for _, name := range names {
 		tools[name] = map[string]bool{"eager": true}
 	}
-	cmd := "exec '" + strings.ReplaceAll(i.Bin, "'", "'\\''") + "' hook antigravity " + action
-	hook := map[string]any{"type": "command", "command": cmd, "timeout": 2}
-	events := map[string]any{"PreInvocation": []any{hook}}
-	if !i.Legacy {
-		events["PostInvocation"] = []any{hook}
+	quoted := "'" + strings.ReplaceAll(i.Bin, "'", "'\\''") + "'"
+	invHook := map[string]any{"type": "command", "command": "exec " + quoted + " hook antigravity " + action, "timeout": 2}
+	stopHook := map[string]any{"type": "command", "command": "exec " + quoted + " hook antigravity stop", "timeout": 2}
+	events := map[string]any{"PreInvocation": []any{invHook}}
+	if i.Layout != layoutLegacyV0 {
+		events["PostInvocation"] = []any{invHook}
+	}
+	hooks := map[string]any{"crosstalk": events}
+	switch i.Layout {
+	case layoutCurrent:
+		events["Stop"] = []any{stopHook}
+	case layoutNoStop:
+		hooks["crosstalk-stop"] = map[string]any{"enabled": false, "Stop": []any{stopHook}}
 	}
 	return map[string][]byte{
 		"plugin.json":     encode(map[string]string{"name": "crosstalk", "version": i.Version, "description": "CrossTalk standalone CLI mailbox, managed by crosstalk install."}),
 		"mcp_config.json": encode(map[string]any{"mcpServers": map[string]any{"crosstalk": server}}),
-		"hooks.json":      encode(map[string]any{"crosstalk": events}),
+		"hooks.json":      encode(hooks),
 	}
 }
 
@@ -118,16 +139,23 @@ func inspectForWrite(home string) (installation, error) {
 		return empty, conflict
 	}
 	s := cfg.MCPServers["crosstalk"]
-	old := installation{Bin: s.Command, Version: plugin.Version, NoRefresh: s.Env[harness.OffEnv] == "1", Legacy: !bytes.Contains(files["hooks.json"], []byte(`"PostInvocation"`))}
-	if !filepath.IsAbs(old.Bin) || old.Version == "" {
+	if !filepath.IsAbs(s.Command) || plugin.Version == "" {
 		return empty, conflict
 	}
-	for name, want := range old.files() {
-		if !bytes.Equal(files[name], want) {
-			return empty, conflict
+	for _, layout := range []pluginLayout{layoutCurrent, layoutNoStop, layoutLegacyV1, layoutLegacyV0} {
+		candidate := installation{Bin: s.Command, Version: plugin.Version, NoRefresh: s.Env[harness.OffEnv] == "1", Layout: layout}
+		matched := true
+		for name, want := range candidate.files() {
+			if !bytes.Equal(files[name], want) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return candidate, nil
 		}
 	}
-	return old, nil
+	return empty, conflict
 }
 
 func collision(home string) error {
@@ -189,12 +217,18 @@ func pluginStep(env harness.InstallEnv, upgrade bool) harness.Step {
 		if err != nil {
 			return err
 		}
-		next := installation{Bin: env.Bin, Version: env.Version, NoRefresh: env.NoAutoRefresh}
+		next := installation{Bin: env.Bin, Version: env.Version, NoRefresh: env.NoAutoRefresh, Layout: layoutCurrent}
+		if env.Experimental[NoStopDeliveryOption] {
+			next.Layout = layoutNoStop
+		}
 		if upgrade {
 			if old.Bin != env.Bin {
 				return errors.New("registration changed before upgrade")
 			}
 			next.NoRefresh = old.NoRefresh
+			if old.Layout == layoutNoStop {
+				next.Layout = layoutNoStop
+			}
 		}
 		if old == next {
 			return nil
@@ -257,7 +291,7 @@ func (*Harness) PluginCheck(_ context.Context, env harness.InstallEnv) harness.C
 	if err != nil {
 		return harness.CheckResult{ID: "K2", Detail: err.Error()}
 	}
-	if old.Legacy || old.Bin != env.Bin || old.Version != env.Version {
+	if old.Layout.legacy() || old.Bin != env.Bin || old.Version != env.Version {
 		return harness.CheckResult{ID: "K2", Detail: "missing or outdated Antigravity plugin, run crosstalk install antigravity"}
 	}
 	return harness.CheckResult{ID: "K2", OK: true, Detail: "plugin and hook match " + env.Bin}

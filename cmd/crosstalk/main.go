@@ -40,7 +40,7 @@ commands:
   remote     host identity and config for messaging other machines and pairing
   send       send a text to an agent by name, for plain scripts
   capture    record raw Codex app-server frames for fixtures
-  hook       harness hook commands (codex session-start, antigravity invocation)
+  hook       harness hook commands (codex session-start, antigravity invocation, antigravity stop)
   version    print the version
 `
 
@@ -230,6 +230,14 @@ func runHook(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 0
 		}
 		return antigravity.Hook(stdin, stdout, state)
+	}
+	if len(args) == 2 && args[0] == "antigravity" && args[1] == "stop" {
+		state, err := registry.DefaultDir()
+		if err != nil {
+			fmt.Fprintln(stdout, "{}")
+			return 0
+		}
+		return antigravity.StopHook(stdin, stdout, state)
 	}
 	if len(args) == 2 && args[0] == "codex" && args[1] == "session-start" {
 		return codex.SessionStartHook(stdin, stdout, codex.HookOptions{})

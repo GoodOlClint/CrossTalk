@@ -21,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/GoodOlClint/crosstalk/internal/harness"
+	"github.com/GoodOlClint/crosstalk/internal/harness/antigravity"
 	"github.com/GoodOlClint/crosstalk/internal/harness/codex"
 	"github.com/GoodOlClint/crosstalk/internal/mcpserver"
 	"github.com/GoodOlClint/crosstalk/internal/registry"
@@ -31,14 +32,16 @@ import (
 // installHarnesses builds the harness list install runs against; a test swaps it.
 var installHarnesses = harnesses
 
-const installUsageFmt = `usage: crosstalk install   [%[1]s] [--yes] [--path] [--bin-dir DIR] [--skip-rule-port] [--no-auto-refresh] [--check] [--codex-no-daemon-queue] [--remote --bind ADDR [--port N] [--alias NAME]]
+const installUsageFmt = `usage: crosstalk install   [%[1]s] [--yes] [--path] [--bin-dir DIR] [--skip-rule-port] [--no-auto-refresh] [--check] [--codex-no-daemon-queue] [--no-stop-delivery] [--remote --bind ADDR [--port N] [--alias NAME]]
        crosstalk uninstall [%[1]s] [--yes] [--purge] [--bin-dir DIR]
-       crosstalk reinstall [%[1]s] [--yes] [--path] [--bin-dir DIR] [--skip-rule-port] [--no-auto-refresh] [--codex-no-daemon-queue] [--remote --bind ADDR [--port N] [--alias NAME]]
+       crosstalk reinstall [%[1]s] [--yes] [--path] [--bin-dir DIR] [--skip-rule-port] [--no-auto-refresh] [--codex-no-daemon-queue] [--no-stop-delivery] [--remote --bind ADDR [--port N] [--alias NAME]]
 
   --no-auto-refresh        write CROSSTALK_NO_AUTO_REFRESH=1 into each registration: a running shim then never re-execs itself
                            when its binary is replaced (restart it by hand)
   --codex-no-daemon-queue  EXPERIMENTAL, Codex only, macOS only, off unless given: wake an idle codex --no-daemon session
                            through Codex's local queue when a message arrives; each wake is a paid model turn
+  --no-stop-delivery       Antigravity only: disable the Stop hook that continues a finishing turn when a direct peer message
+                           arrives (reinstall resets to enabled unless this flag is passed; automatic upgrades preserve it)
 `
 
 // installNames returns the sorted names of the harnesses that implement harness.Installer.
@@ -84,7 +87,7 @@ type installOpts struct {
 	names                                      []string
 	yes, path, purge, check, noPort, noRefresh bool
 	binDir                                     string
-	remote, queueWake                          bool
+	remote, queueWake, noStopDelivery          bool
 	bind, alias                                string
 	port                                       int
 	set                                        map[string]bool
@@ -104,6 +107,7 @@ func parseInstallArgs(mode string, args []string) (installOpts, error) {
 		fs.BoolVar(&o.noRefresh, "no-auto-refresh", false, "")
 		fs.BoolVar(&o.remote, "remote", false, "")
 		fs.BoolVar(&o.queueWake, "codex-no-daemon-queue", false, "")
+		fs.BoolVar(&o.noStopDelivery, "no-stop-delivery", false, "")
 		fs.StringVar(&o.bind, "bind", "", "")
 		fs.IntVar(&o.port, "port", 0, "")
 		fs.StringVar(&o.alias, "alias", "", "")
@@ -134,6 +138,12 @@ func parseInstallArgs(mode string, args []string) (installOpts, error) {
 	}
 	if o.queueWake && len(o.names) > 0 && !slices.Contains(o.names, "codex") {
 		return o, errors.New("--codex-no-daemon-queue is for codex")
+	}
+	if o.noStopDelivery && o.check {
+		return o, errors.New("--no-stop-delivery cannot be used with --check")
+	}
+	if o.noStopDelivery && !slices.Contains(o.names, "antigravity") {
+		return o, errors.New("--no-stop-delivery requires naming antigravity")
 	}
 	if o.remote && o.yes && !o.set["bind"] {
 		return o, errors.New("--remote with --yes needs --bind ADDR; nothing remote is set up without it")
@@ -272,8 +282,19 @@ func runInstall(mode string, args []string, in io.Reader, tty bool, stdout, stde
 		StateDir:      stateDir,
 		Out:           stdout,
 	}
-	if o.queueWake && mode != "uninstall" {
-		env.Experimental = map[string]bool{codex.QueueWakeOption: true}
+	if mode != "uninstall" {
+		if o.queueWake {
+			if env.Experimental == nil {
+				env.Experimental = map[string]bool{}
+			}
+			env.Experimental[codex.QueueWakeOption] = true
+		}
+		if o.noStopDelivery {
+			if env.Experimental == nil {
+				env.Experimental = map[string]bool{}
+			}
+			env.Experimental[antigravity.NoStopDeliveryOption] = true
+		}
 	}
 	ctx := context.Background()
 	cfgDir := filepath.Join(home, ".config", "crosstalk")

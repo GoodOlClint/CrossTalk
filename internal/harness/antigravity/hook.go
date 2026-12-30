@@ -18,12 +18,27 @@ import (
 
 const reminder = `{"injectSteps":[{"systemMessage":{"systemMessage":"CrossTalk: mail waiting. Call receive_message on crosstalk_crosstalk. Follow each entry's notice. If more is true, call again with after set to the last message_id. To answer, use reply with the message_id."}}]}`
 
+const stopContinue = `{"decision":"continue","reason":"CrossTalk: mail waiting. Call receive_message on crosstalk_crosstalk. Follow each entry's notice. If more is true, call again with after set to the last message_id. To answer, use reply with the message_id."}`
+
 type marker struct {
-	Owner   string
-	Shim    ownerproof.Proc
-	Seq     uint64
-	Pending bool
-	retry   *time.Timer
+	Owner              string
+	Shim               ownerproof.Proc
+	Seq                uint64
+	Pending            bool
+	eligible           map[string]struct{}
+	continueSeq        uint64
+	claimedContinueSeq uint64
+	retry              *time.Timer
+}
+
+func stopEligible(m msg.Message, d adapter.Delivery) bool {
+	return m.MessageID != "" &&
+		d.Mode == msg.Immediate &&
+		d.VerifiedSender &&
+		d.SenderPeer &&
+		!d.Replayed &&
+		d.Inbox == "" &&
+		!d.InboxCopy
 }
 
 func write(path string, data []byte) error {
@@ -49,7 +64,7 @@ func (h *Harness) OpenMailbox(b adapter.Binding, pending bool) error {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	m := &marker{Owner: msg.NewUUIDv7(), Shim: proc, Pending: pending}
+	m := &marker{Owner: msg.NewUUIDv7(), Shim: proc, Pending: pending, eligible: make(map[string]struct{})}
 	h.mail[b.SessionRef] = m
 	return h.publish(b.SessionRef, m)
 }
@@ -89,17 +104,24 @@ func (h *Harness) CloseMailbox(b adapter.Binding) {
 	os.Remove(filepath.Join(h.dir, m.Owner))
 }
 
-func (h *Harness) MailSignal(_ context.Context, _ msg.Message, d adapter.Delivery) error {
+func (h *Harness) MailSignal(_ context.Context, m msg.Message, d adapter.Delivery) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	ref := d.Target.SessionRef
-	m := h.mail[ref]
-	if m == nil {
+	mk := h.mail[ref]
+	if mk == nil {
 		return adapter.ErrNoEndpoint
 	}
-	m.Seq++
-	m.Pending = true
-	return h.publish(ref, m)
+	mk.Seq++
+	mk.Pending = true
+	if stopEligible(m, d) {
+		if mk.eligible == nil {
+			mk.eligible = make(map[string]struct{})
+		}
+		mk.eligible[m.MessageID] = struct{}{}
+		mk.continueSeq++
+	}
+	return h.publish(ref, mk)
 }
 
 func (h *Harness) MailPulled(_ context.Context, b adapter.Binding, _ bool, mailboxed func() ([]string, error)) error {
@@ -107,14 +129,41 @@ func (h *Harness) MailPulled(_ context.Context, b adapter.Binding, _ bool, mailb
 	if err != nil {
 		return err
 	}
+	remaining := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		remaining[id] = struct{}{}
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	m := h.mail[b.SessionRef]
-	if m == nil {
+	mk := h.mail[b.SessionRef]
+	if mk == nil {
 		return adapter.ErrNoEndpoint
 	}
-	m.Pending = len(ids) > 0
-	return h.publish(b.SessionRef, m)
+	mk.Pending = len(ids) > 0
+	for id := range mk.eligible {
+		if _, ok := remaining[id]; !ok {
+			delete(mk.eligible, id)
+		}
+	}
+	return h.publish(b.SessionRef, mk)
+}
+
+func (h *Harness) claimStop(e stopEvent) bool {
+	if !e.valid() {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	mk := h.mail[e.ConversationID]
+	if mk == nil || len(mk.eligible) == 0 || mk.continueSeq <= mk.claimedContinueSeq {
+		return false
+	}
+	mk.claimedContinueSeq = mk.continueSeq
+	// Advance PreInvocation debounce so the immediately following
+	// PreInvocation(invocationNum: N+1) does not emit a duplicate reminder on
+	// top of Stop's reason.
+	_ = write(filepath.Join(h.dir, mk.Owner), []byte(strconv.FormatUint(mk.Seq, 10)))
+	return true
 }
 
 func shouldRemind(in io.Reader, state string) bool {
@@ -171,6 +220,41 @@ func Hook(in io.Reader, out io.Writer, state string) int {
 	case yes := <-result:
 		if yes {
 			text = reminder
+		}
+	case <-time.After(150 * time.Millisecond):
+	}
+	io.WriteString(out, text+"\n")
+	return 0
+}
+
+func shouldContinue(in io.Reader, state string) bool {
+	const maxInput = 64 << 10
+	data, err := io.ReadAll(io.LimitReader(in, maxInput+1))
+	if err != nil || len(data) > maxInput {
+		return false
+	}
+	var event stopEvent
+	if json.Unmarshal(data, &event) != nil || !event.valid() {
+		return false
+	}
+	return event.requestContinue(filepath.Join(state, "antigravity"))
+}
+
+func StopHook(in io.Reader, out io.Writer, state string) int {
+	result := make(chan bool, 1)
+	go func() {
+		defer func() {
+			if recover() != nil {
+				result <- false
+			}
+		}()
+		result <- shouldContinue(in, state)
+	}()
+	text := "{}"
+	select {
+	case yes := <-result:
+		if yes {
+			text = stopContinue
 		}
 	case <-time.After(150 * time.Millisecond):
 	}

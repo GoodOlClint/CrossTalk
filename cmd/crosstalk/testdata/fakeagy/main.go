@@ -73,19 +73,45 @@ func main() {
 		}
 		return string(body)
 	}
-	invoke := func(id, event string, want bool) {
+	invokeNum := func(id, event string, num int, want bool) {
 		cmd := exec.CommandContext(ctx, bin, "hook", "antigravity", "invocation")
 		parent := root
 		if id == other {
 			parent = id
 		}
-		input, err := json.Marshal(map[string]any{"conversationId": id, "rootConversationId": parent, "artifactDirectoryPath": brain + id, "hookEventName": event, "invocationNum": 0, "cwd": "/projects/fixture"})
+		input, err := json.Marshal(map[string]any{"conversationId": id, "rootConversationId": parent, "artifactDirectoryPath": brain + id, "hookEventName": event, "invocationNum": num, "cwd": "/projects/fixture"})
 		check(err)
 		cmd.Stdin = strings.NewReader(string(input))
 		out, err := cmd.Output()
 		check(err)
 		if want && (!strings.Contains(string(out), "crosstalk_crosstalk") || strings.Contains(string(out), "private")) || !want && strings.TrimSpace(string(out)) != "{}" {
 			panic("unexpected hook " + string(out))
+		}
+	}
+	invoke := func(id, event string, want bool) { invokeNum(id, event, 0, want) }
+	stopHook := func(id string, want bool) {
+		cmd := exec.CommandContext(ctx, bin, "hook", "antigravity", "stop")
+		parent := root
+		if id == other {
+			parent = id
+		}
+		input, err := json.Marshal(map[string]any{
+			"conversationId":        id,
+			"rootConversationId":    parent,
+			"artifactDirectoryPath": brain + id,
+			"hookEventName":         "Stop",
+			"executionNum":          0,
+			"continuationActive":    false,
+			"fullyIdle":             true,
+			"terminationReason":     "NO_TOOL_CALL",
+			"error":                 "",
+		})
+		check(err)
+		cmd.Stdin = strings.NewReader(string(input))
+		out, err := cmd.Output()
+		check(err)
+		if want && (!strings.Contains(string(out), `"decision":"continue"`) || !strings.Contains(string(out), "crosstalk_crosstalk")) || !want && strings.TrimSpace(string(out)) != "{}" {
+			panic("unexpected stop hook " + string(out))
 		}
 	}
 	hook := func(id string, want bool) { invoke(id, "PreInvocation", want) }
@@ -122,6 +148,8 @@ func main() {
 	if !strings.Contains(string(out), `"state":"mailboxed"`) {
 		panic(fmt.Sprintf("send %v: %s", err, out))
 	}
+	// Local CLI send (PrincipalLocalUser) must NOT trigger Stop continuation.
+	stopHook(root, false)
 	hook(child, false)
 	invoke(root, "PostInvocation", false)
 	hook(root, true)
@@ -161,10 +189,17 @@ func main() {
 	if ask.ID == "" || ask.State != "mailboxed" {
 		panic("ask not mailboxed: " + ask.State)
 	}
+	// Direct verified peer ask triggers Stop continuation once (never for child),
+	// and suppresses a duplicate PreInvocation(1) reminder immediately after.
+	stopHook(child, false)
+	stopHook(root, true)
+	stopHook(root, false)
+	invokeNum(root, "PreInvocation", 1, false)
 	hook(root, true)
 	if body := call(root, "receive_message", empty, false); !strings.Contains(body, "verified question") || !strings.Contains(body, "teammate") {
 		panic(body)
 	}
+	stopHook(root, false)
 	// A crash after marking the pull can lose the result before the model reads it.
 	check(shim.Kill())
 	_ = cs.Close()
