@@ -160,8 +160,11 @@ func TestClassifyHostArgs(t *testing.T) {
 	if !hostModeAllowed("darwin", hostModeStandalone) || !hostModeAllowed("darwin", hostModeSharedServer) {
 		t.Fatal("darwin should allow standalone and shared server")
 	}
-	if hostModeAllowed("linux", hostModeSharedServer) || hostModeAllowed("linux", hostModeStandalone) {
-		t.Fatal("linux not enabled yet in Phase 3")
+	if !hostModeAllowed("linux", hostModeStandalone) || hostModeAllowed("linux", hostModeSharedServer) {
+		t.Fatal("linux should allow standalone only and reject shared server")
+	}
+	if hostModeAllowed("windows", hostModeStandalone) {
+		t.Fatal("windows should not be allowed")
 	}
 }
 

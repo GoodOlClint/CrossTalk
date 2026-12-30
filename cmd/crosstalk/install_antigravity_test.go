@@ -10,8 +10,8 @@ import (
 )
 
 func TestAntigravityStandalone(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("macOS only")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("macOS and Linux only")
 	}
 	home, err := os.MkdirTemp("/tmp", "agytest")
 	if err != nil {
@@ -47,8 +47,8 @@ func TestAntigravityStandalone(t *testing.T) {
 }
 
 func TestAntigravityUnownedPluginDoesNotBlockUninstall(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("macOS only")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("macOS and Linux only")
 	}
 	home := installSandbox(t, "codex", "agy")
 	_, config, _ := installUserFiles(t, home)
@@ -68,8 +68,8 @@ func TestAntigravityUnownedPluginDoesNotBlockUninstall(t *testing.T) {
 }
 
 func TestAntigravityExplicitInstall(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("macOS only")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("macOS and Linux only")
 	}
 	home := installSandbox(t)
 	bin := filepath.Join(home, "bin")
