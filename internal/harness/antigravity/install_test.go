@@ -7,14 +7,15 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/GoodOlClint/crosstalk/internal/harness"
 )
 
 func TestPluginOwnership(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("macOS only")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("macOS and Linux only")
 	}
 	home := t.TempDir()
 	h := NewHarness(home)
@@ -159,5 +160,55 @@ func TestConflictingServer(t *testing.T) {
 	}
 	if err := collision(home); err == nil {
 		t.Fatal("ignored same-name server")
+	}
+}
+
+func TestUnsupportedAtomicReplacePreservesOldPlugin(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("macOS and Linux only")
+	}
+	home := t.TempDir()
+	h := NewHarness(home)
+	env := harness.InstallEnv{
+		Home:    home,
+		Bin:     filepath.Join(home, "bin", "crosstalk"),
+		Version: "0.4.0",
+		Run:     func(context.Context, string, ...string) ([]byte, error) { return []byte("1.6.6"), nil },
+	}
+	ctx := t.Context()
+	if err := h.InstallSteps(env)[0].Apply(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dir := pluginDir(home)
+	before := map[string]string{}
+	for _, name := range []string{"plugin.json", "mcp_config.json", "hooks.json"} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = string(b)
+	}
+	orig := publishPluginFn
+	publishPluginFn = func(string, string, bool) error { return syscall.ENOSYS }
+	t.Cleanup(func() { publishPluginFn = orig })
+
+	env.Version = "0.4.1"
+	if err := h.PluginStep(env).Apply(ctx); err == nil {
+		t.Fatal("expected unsupported atomic replace to fail")
+	}
+	for name, want := range before {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(got) != want {
+			t.Fatalf("%s modified on failed atomic replace: got=%q want=%q err=%v", name, got, want, err)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Dir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".crosstalk-") {
+			t.Fatalf("staging dir leaked after failed atomic replace: %s", e.Name())
+		}
 	}
 }

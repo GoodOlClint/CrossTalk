@@ -183,7 +183,7 @@ func classifyHostArgs(args []string) (hostMode, error) {
 func hostModeAllowed(goos string, mode hostMode) bool {
 	switch mode {
 	case hostModeStandalone:
-		return goos == "darwin"
+		return goos == "darwin" || goos == "linux"
 	case hostModeSharedServer:
 		return goos == "darwin"
 	default:
@@ -207,7 +207,7 @@ func hostPath(pid int) (string, error) {
 		return "", err
 	}
 	if !filepath.IsAbs(exe) || filepath.Base(exe) != "antigravity" {
-		return "", errors.New("start Antigravity CLI (agy) on macOS")
+		return "", errors.New("start Antigravity CLI (agy) on macOS or Linux")
 	}
 	mode, err := classifyHostArgs(args)
 	if err != nil {

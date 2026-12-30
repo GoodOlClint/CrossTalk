@@ -53,8 +53,8 @@ func TestRefreshArmsOnlyForTheExactRegisteredCommand(t *testing.T) {
 func TestRefreshWithOnlyOnePlugin(t *testing.T) {
 	for _, name := range []adapter.Harness{adapter.Antigravity, adapter.Pi} {
 		t.Run(string(name), func(t *testing.T) {
-			if name == adapter.Antigravity && runtime.GOOS != "darwin" {
-				t.Skip("macOS only")
+			if name == adapter.Antigravity && runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+				t.Skip("macOS and Linux only")
 			}
 			home := t.TempDir()
 			t.Setenv(harness.OffEnv, "")

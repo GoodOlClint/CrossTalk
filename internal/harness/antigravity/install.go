@@ -17,13 +17,17 @@ import (
 
 const NoStopDeliveryOption = "antigravity-no-stop-delivery"
 
+// publishPluginFn is swapped only in unit tests to simulate unsupported atomic
+// rename errors on filesystems without RENAME_EXCHANGE / RENAME_SWAP.
+var publishPluginFn = publishPlugin
+
 func (*Harness) Found() bool {
 	_, err := exec.LookPath("agy")
-	return runtime.GOOS == "darwin" && err == nil
+	return (runtime.GOOS == "darwin" || runtime.GOOS == "linux") && err == nil
 }
 
 func (*Harness) InstallWarning() string {
-	return "Antigravity CLI is experimental. Review Google's terms on third-party access and possible account suspension before installing. Other Antigravity clients share this plugin directory and may see agent names. Tool calls and end-of-turn continuations can consume quota and require approval (pass --no-stop-delivery to disable continuations). Works with standalone agy and agy server on macOS."
+	return "Antigravity CLI is experimental. Review Google's terms on third-party access and possible account suspension before installing. Other Antigravity clients share this plugin directory and may see agent names. Tool calls and end-of-turn continuations can consume quota and require approval (pass --no-stop-delivery to disable continuations). Works with standalone agy on macOS and Linux (and agy server on macOS)."
 }
 
 type pluginLayout int
@@ -255,7 +259,7 @@ func pluginStep(env harness.InstallEnv, upgrade bool) harness.Step {
 				return err
 			}
 		}
-		if err := publishPlugin(stage, dir, old.Bin != ""); err != nil {
+		if err := publishPluginFn(stage, dir, old.Bin != ""); err != nil {
 			return err
 		}
 		cleanup = old

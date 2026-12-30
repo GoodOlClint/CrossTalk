@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -49,7 +51,7 @@ func main() {
 	if bin == "" {
 		panic("FAKEAGY_BIN is required")
 	}
-	rejected := len(os.Args) > 1 && (os.Args[1] == "--server" || os.Args[1] == "acp")
+	rejected := len(os.Args) > 1 && (os.Args[1] == "--server" || os.Args[1] == "acp" || (runtime.GOOS != "darwin" && slices.Contains(os.Args[1:], "server")))
 	dir, err := registry.DefaultDir()
 	check(err)
 	reg := registry.New(dir)
